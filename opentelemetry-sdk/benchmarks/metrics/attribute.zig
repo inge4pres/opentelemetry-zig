@@ -346,7 +346,7 @@ test "AddSingleUseAttrs" {
 
             // Create unique attribute value for each iteration
             var buf: [32]u8 = undefined;
-            const unique_value = std.fmt.bufPrint(&buf, "iteration_{}", .{ts}) catch @panic("fmt failed");
+            const unique_value = std.mem.print(&buf, "iteration_{}", .{ts}) catch @panic("fmt failed");
 
             self.counter.add(1, .{
                 "unique_key", unique_value,

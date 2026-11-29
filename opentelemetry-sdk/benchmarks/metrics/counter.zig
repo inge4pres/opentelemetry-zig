@@ -238,10 +238,10 @@ test "Counter_Add_Non_Static_Values" {
             var buf3: [20]u8 = undefined;
             var buf4: [20]u8 = undefined;
 
-            const val1 = std.fmt.bufPrint(&buf1, "value_{}", .{indices[0]}) catch @panic("fmt failed");
-            const val2 = std.fmt.bufPrint(&buf2, "value_{}", .{indices[1]}) catch @panic("fmt failed");
-            const val3 = std.fmt.bufPrint(&buf3, "value_{}", .{indices[2]}) catch @panic("fmt failed");
-            const val4 = std.fmt.bufPrint(&buf4, "value_{}", .{indices[3]}) catch @panic("fmt failed");
+            const val1 = std.mem.print(&buf1, "value_{}", .{indices[0]}) catch @panic("fmt failed");
+            const val2 = std.mem.print(&buf2, "value_{}", .{indices[1]}) catch @panic("fmt failed");
+            const val3 = std.mem.print(&buf3, "value_{}", .{indices[2]}) catch @panic("fmt failed");
+            const val4 = std.mem.print(&buf4, "value_{}", .{indices[3]}) catch @panic("fmt failed");
 
             self.counter.add(1, .{
                 "attr1", val1,
@@ -297,8 +297,8 @@ test "Counter_Overflow" {
             // Create unique attributes for each iteration to force new time series
             var buf1: [20]u8 = undefined;
             var buf2: [20]u8 = undefined;
-            const key1 = std.fmt.bufPrint(&buf1, "iter_{}", .{iteration}) catch @panic("fmt failed");
-            const key2 = std.fmt.bufPrint(&buf2, "batch_{}", .{iteration / 100}) catch @panic("fmt failed");
+            const key1 = std.mem.print(&buf1, "iter_{}", .{iteration}) catch @panic("fmt failed");
+            const key2 = std.mem.print(&buf2, "batch_{}", .{iteration / 100}) catch @panic("fmt failed");
 
             self.counter.add(1, .{
                 "iteration", key1,

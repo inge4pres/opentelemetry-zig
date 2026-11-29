@@ -58,7 +58,7 @@ fn testTraces(
 
     const num_spans = 3;
     for (0..num_spans) |i| {
-        const span_name = try std.fmt.allocPrint(allocator, "test-span-{d}", .{i});
+        const span_name = try allocator.print("test-span-{d}", .{i});
         defer allocator.free(span_name);
 
         const span_attributes = try sdk.Attributes.from(allocator, .{
@@ -143,7 +143,7 @@ fn testTracesWithCompression(
 
     const num_spans = 3;
     for (0..num_spans) |i| {
-        const span_name = try std.fmt.allocPrint(allocator, "test-span-compressed-{d}", .{i});
+        const span_name = try allocator.print("test-span-compressed-{d}", .{i});
         defer allocator.free(span_name);
 
         const span_attributes = try sdk.Attributes.from(allocator, .{

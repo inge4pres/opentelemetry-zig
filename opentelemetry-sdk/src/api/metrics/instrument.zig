@@ -321,7 +321,7 @@ pub fn Counter(comptime T: type) type {
                 // Drained points were moved out of or merged, so only the leftovers need freeing.
                 for (items[0..drained]) |*raw_dp| raw_dp.deinit(self.allocator);
                 const remaining = items.len - drained;
-                std.mem.copyForwards(DataPoint(T), items[0..remaining], items[drained..]);
+                @memmove(items[0..remaining], items[drained..]);
                 self.data_points.shrinkRetainingCapacity(remaining);
             }
         }
@@ -686,7 +686,7 @@ pub fn Gauge(comptime T: type) type {
                 // Drained points were moved out of or merged, so only the leftovers need freeing.
                 for (items[0..drained]) |*raw_dp| raw_dp.deinit(self.allocator);
                 const remaining = items.len - drained;
-                std.mem.copyForwards(DataPoint(T), items[0..remaining], items[drained..]);
+                @memmove(items[0..remaining], items[drained..]);
                 self.data_points.shrinkRetainingCapacity(remaining);
             }
         }

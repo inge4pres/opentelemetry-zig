@@ -128,7 +128,7 @@ fn getLoggerWorker(provider: *LoggerProvider, scope: InstrumentationScope, logge
 
 fn emitLogWorker(logger: *Logger, count: usize) void {
     for (0..count) |i| {
-        const body = std.fmt.allocPrint(std.heap.page_allocator, "Log message {}", .{i}) catch return;
+        const body = std.heap.page_allocator.print("Log message {}", .{i}) catch return;
         defer std.heap.page_allocator.free(body);
         logger.emit(null, body, .{});
     }
@@ -199,7 +199,7 @@ test "concurrent logger acquisition - different scopes" {
 
     // Allocate scope names first
     for (0..num_threads) |i| {
-        scope_names[i] = try std.fmt.allocPrint(std.testing.allocator, "scope-{}", .{i});
+        scope_names[i] = try std.testing.allocator.print("scope-{}", .{i});
     }
     defer {
         for (scope_names) |name| {

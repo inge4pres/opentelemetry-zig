@@ -78,7 +78,7 @@ fn testPrometheusExporter(allocator: std.mem.Allocator, io: std.Io, port: u16) !
     try reader.collect();
     std.log.info("✓ Metrics collected and cached", .{});
 
-    const url = try std.fmt.allocPrint(allocator, "http://127.0.0.1:{d}/metrics", .{port});
+    const url = try allocator.print("http://127.0.0.1:{d}/metrics", .{port});
     defer allocator.free(url);
 
     var response_body = std.array_list.Managed(u8).init(allocator);

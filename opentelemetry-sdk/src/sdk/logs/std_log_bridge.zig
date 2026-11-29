@@ -231,7 +231,7 @@ pub fn logFn(
 
     // Format the log message
     var buf: [4096]u8 = undefined;
-    const body = std.fmt.bufPrint(&buf, format, args) catch |err| {
+    const body = std.mem.print(&buf, format, args) catch |err| {
         // If formatting fails, log the error and the raw format string
         std.log.err("std_log_bridge: failed to format log message: {}", .{err});
         unwrapped_logger.emit(mapSeverity(level), format, .{ .severity_text = mapSeverityText(level) });

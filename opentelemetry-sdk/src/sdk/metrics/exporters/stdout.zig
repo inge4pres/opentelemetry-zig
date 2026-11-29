@@ -59,7 +59,7 @@ pub const StdoutExporter = struct {
         }
 
         for (metrics) |m| {
-            const fmt = std.fmt.allocPrint(self.allocator, "{any}\n", .{m}) catch |err| {
+            const fmt = self.allocator.print("{any}\n", .{m}) catch |err| {
                 log.err("Failed to format metrics: {}", .{err});
                 return MetricReadError.ExportFailed;
             };

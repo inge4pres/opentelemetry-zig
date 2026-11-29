@@ -83,13 +83,13 @@ pub fn logFn(
             const scope_txt = if (scope == .default) "" else @tagName(scope);
 
             const prefix = if (scope == .default)
-                std.fmt.bufPrint(&buf, "[{s}]: ", .{level_txt}) catch return
+                std.mem.print(&buf, "[{s}]: ", .{level_txt}) catch return
             else
-                std.fmt.bufPrint(&buf, "[{s}] ({s}): ", .{ scope_txt, level_txt }) catch return;
+                std.mem.print(&buf, "[{s}] ({s}): ", .{ scope_txt, level_txt }) catch return;
 
             capture.write(prefix);
 
-            const msg = std.fmt.bufPrint(buf[prefix.len..], format, args) catch return;
+            const msg = std.mem.print(buf[prefix.len..], format, args) catch return;
             capture.write(msg);
             capture.write("\n");
             return;

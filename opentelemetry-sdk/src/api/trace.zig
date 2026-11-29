@@ -578,7 +578,7 @@ pub const TraceID = struct {
 
     /// Returns the lowercase hex encoded TraceId (32-hex-character lowercase string)
     pub fn toHex(self: Self, buf: *[32]u8) []const u8 {
-        _ = std.fmt.bufPrint(buf, "{x:0>32}", .{std.mem.readInt(u128, &self.value, .big)}) catch unreachable;
+        _ = std.mem.print(buf, "{x:0>32}", .{std.mem.readInt(u128, &self.value, .big)}) catch unreachable;
         return buf;
     }
 
@@ -626,7 +626,7 @@ pub const SpanID = struct {
 
     /// Returns the lowercase hex encoded SpanId (16-hex-character lowercase string)
     pub fn toHex(self: Self, buf: *[16]u8) []const u8 {
-        _ = std.fmt.bufPrint(buf, "{x:0>16}", .{std.mem.readInt(u64, &self.value, .big)}) catch unreachable;
+        _ = std.mem.print(buf, "{x:0>16}", .{std.mem.readInt(u64, &self.value, .big)}) catch unreachable;
         return buf;
     }
 

@@ -581,7 +581,7 @@ test "extracted trace context parents a server span that is injected downstream"
     try propagator.injectTraceContext(span.getContext(), &outgoing);
 
     var span_id_buf: [16]u8 = undefined;
-    const expected = try std.fmt.allocPrint(allocator, "00-0af7651916cd43dd8448eb211c80319c-{s}-01", .{span.span_context.span_id.toHex(&span_id_buf)});
+    const expected = try allocator.print("00-0af7651916cd43dd8448eb211c80319c-{s}-01", .{span.span_context.span_id.toHex(&span_id_buf)});
     defer allocator.free(expected);
     try std.testing.expectEqualStrings(expected, outgoing.get("traceparent").?);
     try std.testing.expectEqualStrings("rojo=00f067aa0ba902b7", outgoing.get("tracestate").?);

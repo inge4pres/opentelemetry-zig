@@ -334,7 +334,7 @@ test "Logger_Concurrent_Emission" {
                 fn work(l: *Logger, thread_id: usize) void {
                     for (0..10) |i| {
                         var buf: [32]u8 = undefined;
-                        const message = std.fmt.bufPrint(&buf, "thread {} log {}", .{ thread_id, i }) catch "log";
+                        const message = std.mem.print(&buf, "thread {} log {}", .{ thread_id, i }) catch "log";
                         l.emit(.info, message, .{});
                     }
                 }

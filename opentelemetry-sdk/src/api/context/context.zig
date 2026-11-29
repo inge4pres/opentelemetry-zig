@@ -513,7 +513,7 @@ test "runtime key creation thread safety" {
             var local_keys: [keys_per_thread]ContextKey = undefined;
             for (0..keys_per_thread) |i| {
                 var name_buf: [64]u8 = undefined;
-                const name = std.fmt.bufPrint(
+                const name = std.mem.print(
                     &name_buf,
                     "thread_{}_key_{}",
                     .{ thread_id, i },

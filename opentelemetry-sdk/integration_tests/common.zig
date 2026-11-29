@@ -27,7 +27,7 @@ pub fn generateContainerName(allocator: std.mem.Allocator, io: std.Io, test_name
     const timestamp = std.Io.Clock.real.now(io).toMilliseconds();
     var prng = std.Random.DefaultPrng.init(@intCast(timestamp));
     const random_suffix = prng.random().int(u32);
-    return std.fmt.allocPrint(allocator, "otel-test-{s}-{d}-{x}", .{ test_name, timestamp, random_suffix });
+    return allocator.print("otel-test-{s}-{d}-{x}", .{ test_name, timestamp, random_suffix });
 }
 
 pub fn checkDockerAvailable(allocator: std.mem.Allocator, io: std.Io) !void {
@@ -50,16 +50,16 @@ pub fn startCollectorContainer(allocator: std.mem.Allocator, io: std.Io, contain
     const config_path = try std.fs.path.join(allocator, &[_][]const u8{ cwd, "integration_tests", "otel-collector-config.yaml" });
     defer allocator.free(config_path);
 
-    const config_mount_arg = try std.fmt.allocPrint(allocator, "{s}:/etc/otel-collector-config.yaml:ro", .{config_path});
+    const config_mount_arg = try allocator.print("{s}:/etc/otel-collector-config.yaml:ro", .{config_path});
     defer allocator.free(config_mount_arg);
 
-    const data_mount_arg = try std.fmt.allocPrint(allocator, "{s}:/tmp/otel-data", .{data_path});
+    const data_mount_arg = try allocator.print("{s}:/tmp/otel-data", .{data_path});
     defer allocator.free(data_mount_arg);
 
-    const grpc_port_arg = try std.fmt.allocPrint(allocator, "{s}:{s}", .{ COLLECTOR_GRPC_PORT, COLLECTOR_GRPC_PORT });
+    const grpc_port_arg = try allocator.print("{s}:{s}", .{ COLLECTOR_GRPC_PORT, COLLECTOR_GRPC_PORT });
     defer allocator.free(grpc_port_arg);
 
-    const http_port_arg = try std.fmt.allocPrint(allocator, "{s}:{s}", .{ COLLECTOR_HTTP_PORT, COLLECTOR_HTTP_PORT });
+    const http_port_arg = try allocator.print("{s}:{s}", .{ COLLECTOR_HTTP_PORT, COLLECTOR_HTTP_PORT });
     defer allocator.free(http_port_arg);
 
     const result = try std.process.run(allocator, io, .{
@@ -208,7 +208,7 @@ pub fn setupTestContext(allocator: std.mem.Allocator, io: std.Io, test_name: []c
     io_source.interface().bytes(&random_bytes);
     var sub_path_buf: [std.base64.url_safe.Encoder.calcSize(12)]u8 = undefined;
     const sub_path = std.base64.url_safe.Encoder.encode(&sub_path_buf, &random_bytes);
-    const tmp_subpath = try std.fmt.allocPrint(allocator, ".zig-cache/tmp/otel-test-{s}-{s}", .{ test_name, sub_path });
+    const tmp_subpath = try allocator.print(".zig-cache/tmp/otel-test-{s}-{s}", .{ test_name, sub_path });
     errdefer allocator.free(tmp_subpath);
 
     try std.Io.Dir.cwd().createDirPath(io, tmp_subpath);

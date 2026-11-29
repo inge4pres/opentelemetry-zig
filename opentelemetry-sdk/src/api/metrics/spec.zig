@@ -161,7 +161,7 @@ pub fn instrumentIdentifier(allocator: std.mem.Allocator, name: []const u8, kind
     const id = h.final();
     const lowerName = try std.ascii.allocLowerString(allocator, name);
     defer allocator.free(lowerName);
-    return try std.fmt.allocPrint(allocator, "{s}-{s}-{s}-{x}", .{ lowerName, kind, unit, id });
+    return try allocator.print("{s}-{s}-{s}-{x}", .{ lowerName, kind, unit, id });
 }
 
 test "identifying field for instrument remain equal upon similar name with mixed case" {

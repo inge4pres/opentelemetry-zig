@@ -437,15 +437,10 @@ pub const ConfigOptions = struct {
         self.endpoint_owned = true;
     }
 
-    fn entryFromEnvMap(environ: *const EnvMap, varSuffix: []const u8) ?[]const u8 {
-        var env_var_name: [128]u8 = @splat(0);
-        for (env_var_prefix, 0..) |c, i| {
-            env_var_name[i] = c;
-        }
-        for (varSuffix, 0..) |c, i| {
-            env_var_name[env_var_prefix.len + i] = c;
-        }
-        return environ.get(env_var_name[0 .. env_var_prefix.len + varSuffix.len]);
+    /// Looks up `env_var_prefix ++ varSuffix`. The suffix is comptime so the full name is built at
+    /// compile time, which needs no buffer and so no assumption about the longest variable name.
+    fn entryFromEnvMap(environ: *const EnvMap, comptime varSuffix: []const u8) ?[]const u8 {
+        return environ.get(env_var_prefix ++ varSuffix);
     }
 
     // Builds the full HTTP URL for each signal.
@@ -456,14 +451,7 @@ pub const ConfigOptions = struct {
         if (self.custom_signal_urls.get(signal)) |path| {
             return allocator.dupe(u8, path);
         }
-        // When custom URLs are not specified, use the default logic to build the URL.
-        var url = std.ArrayList(u8).empty;
-        try url.appendSlice(allocator, @tagName(self.scheme));
-        try url.appendSlice(allocator, "://");
-        try url.appendSlice(allocator, self.endpoint);
-        try url.appendSlice(allocator, signal.defaulttHttpPath());
-
-        return url.toOwnedSlice(allocator);
+        return allocator.print("{t}://{s}{s}", .{ self.scheme, self.endpoint, signal.defaulttHttpPath() });
     }
 
     const GrpcEndpoint = struct {
@@ -1195,7 +1183,7 @@ fn parseHeaders(allocator: std.mem.Allocator, key_values: []const u8) ![]std.htt
         idx += 1;
     }
     const ret = try allocator.alloc(std.http.Header, idx);
-    std.mem.copyForwards(std.http.Header, ret, headers[0..idx]);
+    @memmove(ret, headers[0..idx]);
     return ret;
 }
 

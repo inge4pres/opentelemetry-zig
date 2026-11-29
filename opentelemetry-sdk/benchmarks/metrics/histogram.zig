@@ -139,10 +139,10 @@ test "Histogram_Record_With_Non_Static_Values" {
             var buf3: [20]u8 = undefined;
             var buf4: [20]u8 = undefined;
 
-            const val1 = std.fmt.bufPrint(&buf1, "value_{}", .{idx1}) catch @panic("fmt failed");
-            const val2 = std.fmt.bufPrint(&buf2, "value_{}", .{idx2}) catch @panic("fmt failed");
-            const val3 = std.fmt.bufPrint(&buf3, "value_{}", .{idx3}) catch @panic("fmt failed");
-            const val4 = std.fmt.bufPrint(&buf4, "value_{}", .{idx4}) catch @panic("fmt failed");
+            const val1 = std.mem.print(&buf1, "value_{}", .{idx1}) catch @panic("fmt failed");
+            const val2 = std.mem.print(&buf2, "value_{}", .{idx2}) catch @panic("fmt failed");
+            const val3 = std.mem.print(&buf3, "value_{}", .{idx3}) catch @panic("fmt failed");
+            const val4 = std.mem.print(&buf4, "value_{}", .{idx4}) catch @panic("fmt failed");
 
             // Generate random value between 0 and 500
             const value = rng.random().float(f64) * 500.0;

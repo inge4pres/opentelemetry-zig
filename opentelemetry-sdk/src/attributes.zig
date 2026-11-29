@@ -40,16 +40,8 @@ pub const AttributeValue = union(enum) {
                 return allocator.dupe(u8, ret);
             },
             .string => return allocator.dupe(u8, self.string),
-            .int => {
-                var buf: [64]u8 = undefined;
-                const result = std.fmt.bufPrint(&buf, "{d}", .{self.int}) catch unreachable;
-                return allocator.dupe(u8, result[0..result.len]);
-            },
-            .double => {
-                var buf: [64]u8 = undefined;
-                const result = std.fmt.bufPrint(&buf, "{d}", .{self.double}) catch unreachable;
-                return allocator.dupe(u8, result[0..result.len]);
-            },
+            .int => return allocator.print("{d}", .{self.int}),
+            .double => return allocator.print("{d}", .{self.double}),
             .baggage => return allocator.dupe(u8, "<baggage>"),
         }
     }
@@ -63,14 +55,14 @@ pub const AttributeValue = union(enum) {
                 const S = struct {
                     threadlocal var buf: [64]u8 = undefined;
                 };
-                const result = std.fmt.bufPrint(&S.buf, "{d}", .{self.int}) catch unreachable;
+                const result = std.mem.print(&S.buf, "{d}", .{self.int}) catch unreachable;
                 return S.buf[0..result.len];
             },
             .double => {
                 const S = struct {
                     threadlocal var buf: [64]u8 = undefined;
                 };
-                const result = std.fmt.bufPrint(&S.buf, "{d}", .{self.double}) catch unreachable;
+                const result = std.mem.print(&S.buf, "{d}", .{self.double}) catch unreachable;
                 return S.buf[0..result.len];
             },
             .baggage => return "<baggage>",
@@ -96,12 +88,10 @@ pub const Attribute = struct {
 
     // Caller owns the memory returned by this function and shold free it.
     fn toString(self: Attribute, allocator: std.mem.Allocator) ![]const u8 {
-        var buf: [1024]u8 = @splat(0);
         const value = try self.value.toString(allocator);
         defer allocator.free(value);
 
-        const ret = try std.fmt.bufPrint(&buf, "{s}={s}", .{ self.key, value });
-        return allocator.dupe(u8, ret[0..ret.len]);
+        return allocator.print("{s}={s}", .{ self.key, value });
     }
 
     pub fn dupe(allocator: std.mem.Allocator, attr: Attribute) !Attribute {

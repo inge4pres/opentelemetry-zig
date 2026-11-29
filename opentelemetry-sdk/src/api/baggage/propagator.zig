@@ -288,20 +288,20 @@ pub fn injectIntoEnvironment(
 test "url encoding" {
     const allocator = std.testing.allocator;
 
-    const encoded = try std.fmt.allocPrint(allocator, "{f}", .{urlEncode("hello world")});
+    const encoded = try allocator.print("{f}", .{urlEncode("hello world")});
     defer allocator.free(encoded);
     try std.testing.expectEqualStrings("hello%20world", encoded);
 
-    const encoded2 = try std.fmt.allocPrint(allocator, "{f}", .{urlEncode("user@example.com")});
+    const encoded2 = try allocator.print("{f}", .{urlEncode("user@example.com")});
     defer allocator.free(encoded2);
     try std.testing.expectEqualStrings("user%40example.com", encoded2);
 
-    const encoded3 = try std.fmt.allocPrint(allocator, "{f}", .{urlEncode("safe-chars_123.~")});
+    const encoded3 = try allocator.print("{f}", .{urlEncode("safe-chars_123.~")});
     defer allocator.free(encoded3);
     try std.testing.expectEqualStrings("safe-chars_123.~", encoded3);
 
     // Only unreserved characters are left as they are, so `+` is escaped too.
-    const encoded4 = try std.fmt.allocPrint(allocator, "{f}", .{urlEncode("a+b")});
+    const encoded4 = try allocator.print("{f}", .{urlEncode("a+b")});
     defer allocator.free(encoded4);
     try std.testing.expectEqualStrings("a%2Bb", encoded4);
 }
@@ -340,7 +340,7 @@ test "url encode/decode round trip" {
     const allocator = std.testing.allocator;
 
     const original = "test=value;metadata,special@chars#here";
-    const encoded = try std.fmt.allocPrint(allocator, "{f}", .{urlEncode(original)});
+    const encoded = try allocator.print("{f}", .{urlEncode(original)});
     defer allocator.free(encoded);
 
     const buffer = try allocator.alloc(u8, encoded.len);

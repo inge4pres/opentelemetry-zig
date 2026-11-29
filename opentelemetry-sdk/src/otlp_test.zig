@@ -34,7 +34,7 @@ test "otlp HTTPClient send fails on non-retryable error" {
     defer env_map.deinit();
     const config = try ConfigOptions.init(allocator, &env_map);
     defer config.deinit();
-    const endpoint = try std.fmt.allocPrint(allocator, "127.0.0.1:{d}", .{server.port()});
+    const endpoint = try allocator.print("127.0.0.1:{d}", .{server.port()});
     defer allocator.free(endpoint);
     config.endpoint = endpoint;
 
@@ -59,7 +59,7 @@ test "otlp HTTPClient send honors ConfigOptions.timeout_sec" {
     defer env_map.deinit();
     const config = try ConfigOptions.init(allocator, &env_map);
     defer config.deinit();
-    const endpoint = try std.fmt.allocPrint(allocator, "127.0.0.1:{d}", .{server.port()});
+    const endpoint = try allocator.print("127.0.0.1:{d}", .{server.port()});
     defer allocator.free(endpoint);
     config.endpoint = endpoint;
     config.timeout_sec = 1;
@@ -85,7 +85,7 @@ test "otlp HTTPClient send with zero timeout succeeds without deadline" {
     defer env_map.deinit();
     const config = try ConfigOptions.init(allocator, &env_map);
     defer config.deinit();
-    const endpoint = try std.fmt.allocPrint(allocator, "127.0.0.1:{d}", .{server.port()});
+    const endpoint = try allocator.print("127.0.0.1:{d}", .{server.port()});
     defer allocator.free(endpoint);
     config.endpoint = endpoint;
     config.timeout_sec = 0;
@@ -122,7 +122,7 @@ test "otlp HTTPClient send retries on retryable error" {
         .base_delay_ms = 1,
     };
 
-    const endpoint = try std.fmt.allocPrint(allocator, "127.0.0.1:{d}", .{server.port()});
+    const endpoint = try allocator.print("127.0.0.1:{d}", .{server.port()});
     defer allocator.free(endpoint);
     config.endpoint = endpoint;
 
@@ -157,7 +157,7 @@ test "otlp HTTPClient uncompressed protobuf metrics payload" {
     defer env_map.deinit();
     const config = try ConfigOptions.init(allocator, &env_map);
     defer config.deinit();
-    const endpoint = try std.fmt.allocPrint(allocator, "127.0.0.1:{d}", .{server.port()});
+    const endpoint = try allocator.print("127.0.0.1:{d}", .{server.port()});
     defer allocator.free(endpoint);
     config.endpoint = endpoint;
 
@@ -183,7 +183,7 @@ test "otlp HTTPClient uncompressed json metrics payload" {
     defer config.deinit();
     config.protocol = .http_json;
 
-    const endpoint = try std.fmt.allocPrint(allocator, "127.0.0.1:{d}", .{server.port()});
+    const endpoint = try allocator.print("127.0.0.1:{d}", .{server.port()});
     defer allocator.free(endpoint);
     config.endpoint = endpoint;
 
@@ -212,7 +212,7 @@ test "otlp HTTPClient http_json payload has correctly formatted attribute values
     defer config.deinit();
     config.protocol = .http_json;
 
-    const endpoint = try std.fmt.allocPrint(allocator, "127.0.0.1:{d}", .{server.port()});
+    const endpoint = try allocator.print("127.0.0.1:{d}", .{server.port()});
     defer allocator.free(endpoint);
     config.endpoint = endpoint;
 
@@ -240,7 +240,7 @@ test "otlp HTTPClient compressed json metrics payload" {
     config.protocol = .http_json;
     config.compression = .gzip;
 
-    const endpoint = try std.fmt.allocPrint(allocator, "127.0.0.1:{d}", .{server.port()});
+    const endpoint = try allocator.print("127.0.0.1:{d}", .{server.port()});
     defer allocator.free(endpoint);
     config.endpoint = endpoint;
 
@@ -264,7 +264,7 @@ test "otlp HTTPClient compressed protobuf metrics payload" {
     defer env_map.deinit();
     const config = try ConfigOptions.init(allocator, &env_map);
     defer config.deinit();
-    const endpoint = try std.fmt.allocPrint(allocator, "127.0.0.1:{d}", .{server.port()});
+    const endpoint = try allocator.print("127.0.0.1:{d}", .{server.port()});
     defer allocator.free(endpoint);
     config.endpoint = endpoint;
 
@@ -289,7 +289,7 @@ test "otlp HTTPClient send extra headers" {
     defer env_map.deinit();
     const config = try ConfigOptions.init(allocator, &env_map);
     defer config.deinit();
-    const endpoint = try std.fmt.allocPrint(allocator, "127.0.0.1:{d}", .{server.port()});
+    const endpoint = try allocator.print("127.0.0.1:{d}", .{server.port()});
     defer allocator.free(endpoint);
     config.endpoint = endpoint;
     config.headers = "test-header=test-value";

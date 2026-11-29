@@ -424,7 +424,7 @@ fn defaultServiceName(allocator: std.mem.Allocator, io: std.Io) ![]const u8 {
     else |_|
         null;
     if (exe_name) |name| {
-        return std.fmt.allocPrint(allocator, "unknown_service:{s}", .{name});
+        return allocator.print("unknown_service:{s}", .{name});
     } else return allocator.dupe(u8, "unknown_service");
 }
 

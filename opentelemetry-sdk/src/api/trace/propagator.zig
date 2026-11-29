@@ -130,7 +130,7 @@ fn formatTraceparent(allocator: std.mem.Allocator, span_context: SpanContext) ![
     var trace_id_buf: [32]u8 = undefined;
     var span_id_buf: [16]u8 = undefined;
 
-    return std.fmt.allocPrint(allocator, "{x:0>2}-{s}-{s}-{x:0>2}", .{
+    return allocator.print("{x:0>2}-{s}-{s}-{x:0>2}", .{
         supported_version,
         span_context.getTraceId().toHex(&trace_id_buf),
         span_context.getSpanId().toHex(&span_id_buf),

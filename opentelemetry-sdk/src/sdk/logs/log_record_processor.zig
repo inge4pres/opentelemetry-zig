@@ -752,7 +752,7 @@ test "BatchingLogRecordProcessor never exports concurrently and forceFlush waits
         fn run(p: LogRecordProcessor, c: context.Context, s: InstrumentationScope, prefix: []const u8, count: usize) !void {
             for (0..count) |i| {
                 var body_buf: [64]u8 = undefined;
-                const body = try std.fmt.bufPrint(&body_buf, "{s}-{d}-with-some-padding-to-fill-the-arena", .{ prefix, i });
+                const body = try std.mem.print(&body_buf, "{s}-{d}-with-some-padding-to-fill-the-arena", .{ prefix, i });
                 var log_record: logs.ReadWriteLogRecord = .{
                     .scope = s,
                     .observed_timestamp = 0,

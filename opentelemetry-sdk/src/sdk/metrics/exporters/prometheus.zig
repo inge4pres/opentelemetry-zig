@@ -159,7 +159,7 @@ pub const PrometheusFormatter = struct {
 
                 // Add 'le' label for bucket upper bound
                 const le_value = if (i < hist.explicit_bounds.len)
-                    try std.fmt.allocPrint(self.allocator, "{d}", .{hist.explicit_bounds[i]})
+                    try self.allocator.print("{d}", .{hist.explicit_bounds[i]})
                 else
                     try self.allocator.dupe(u8, "+Inf");
                 try allocated_values.append(self.allocator, le_value);
@@ -366,7 +366,7 @@ pub const PrometheusFormatter = struct {
 
         if (is_counter) {
             if (!std.mem.endsWith(u8, base_name, "_total")) {
-                return try std.fmt.allocPrint(self.allocator, "{s}_total", .{base_name});
+                return try self.allocator.print("{s}_total", .{base_name});
             }
         }
 
@@ -409,8 +409,8 @@ pub const PrometheusFormatter = struct {
         return switch (value) {
             .string => |s| try self.allocator.dupe(u8, s),
             .bool => |b| if (b) try self.allocator.dupe(u8, "true") else try self.allocator.dupe(u8, "false"),
-            .int => |i| try std.fmt.allocPrint(self.allocator, "{d}", .{i}),
-            .double => |d| try std.fmt.allocPrint(self.allocator, "{d}", .{d}),
+            .int => |i| try self.allocator.print("{d}", .{i}),
+            .double => |d| try self.allocator.print("{d}", .{d}),
             .baggage => try self.allocator.dupe(u8, "<baggage>"),
         };
     }
