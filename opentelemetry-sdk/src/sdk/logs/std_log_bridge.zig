@@ -349,7 +349,7 @@ test "std_log_bridge logFn prints text for body" {
 
     const result = try buf.toOwnedSlice(std.testing.allocator);
     defer std.testing.allocator.free(result);
-    try std.testing.expect(std.mem.indexOf(u8, result, "test text") != null);
+    try std.testing.expect(std.mem.find(u8, result, "test text") != null);
 }
 
 test "std_log_bridge shutdown cleans up state" {

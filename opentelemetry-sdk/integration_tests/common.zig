@@ -184,7 +184,7 @@ pub fn waitForFileContent(allocator: std.mem.Allocator, io: std.Io, dir: std.Io.
             return err;
         };
 
-        if (std.mem.indexOf(u8, content, expected_content) != null) {
+        if (std.mem.find(u8, content, expected_content) != null) {
             return content;
         }
 

@@ -66,12 +66,12 @@ fn testMetrics(
     const json_content = try common.readJsonFile(allocator, io, tmp_dir, "metrics.json");
     defer allocator.free(json_content);
 
-    if (std.mem.indexOf(u8, json_content, "\"exemplars\"") == null)
+    if (std.mem.find(u8, json_content, "\"exemplars\"") == null)
         return error.ExemplarsNotReceivedByCollector;
 
-    const has_test_counter = std.mem.indexOf(u8, json_content, "test_counter") != null;
-    const has_resource_metrics = std.mem.indexOf(u8, json_content, "resourceMetrics") != null or
-        std.mem.indexOf(u8, json_content, "resource_metrics") != null;
+    const has_test_counter = std.mem.find(u8, json_content, "test_counter") != null;
+    const has_resource_metrics = std.mem.find(u8, json_content, "resourceMetrics") != null or
+        std.mem.find(u8, json_content, "resource_metrics") != null;
 
     if (!has_test_counter or !has_resource_metrics) {
         std.debug.print("  ERROR: Metrics JSON doesn't contain expected data\n", .{});
@@ -135,10 +135,10 @@ fn testMetricsWithCompression(
     };
     defer allocator.free(json_content);
 
-    const has_compressed_counter = std.mem.indexOf(u8, json_content, "test_counter_compressed") != null;
-    const has_compression_attr = std.mem.indexOf(u8, json_content, "gzip") != null;
-    const has_resource_metrics = std.mem.indexOf(u8, json_content, "resourceMetrics") != null or
-        std.mem.indexOf(u8, json_content, "resource_metrics") != null;
+    const has_compressed_counter = std.mem.find(u8, json_content, "test_counter_compressed") != null;
+    const has_compression_attr = std.mem.find(u8, json_content, "gzip") != null;
+    const has_resource_metrics = std.mem.find(u8, json_content, "resourceMetrics") != null or
+        std.mem.find(u8, json_content, "resource_metrics") != null;
 
     if (!has_compressed_counter or !has_resource_metrics) {
         std.debug.print("  ERROR: Compressed metrics JSON doesn't contain expected data\n", .{});

@@ -63,7 +63,7 @@ const LogCapture = struct {
     fn contains(self: *LogCapture, needle: []const u8) bool {
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
-        return std.mem.indexOf(u8, self.buffer.items, needle) != null;
+        return std.mem.find(u8, self.buffer.items, needle) != null;
     }
 };
 
@@ -161,7 +161,7 @@ pub fn main(init: std.process.Init) !void {
 
         const is_unnamed_test = isUnnamed(t);
         if (env.filter) |f| {
-            if (!is_unnamed_test and std.mem.indexOf(u8, t.name, f) == null) {
+            if (!is_unnamed_test and std.mem.find(u8, t.name, f) == null) {
                 continue;
             }
         }
@@ -229,11 +229,11 @@ pub fn main(init: std.process.Init) !void {
 
             // For passing tests that logged warnings/errors, optionally show them in verbose mode
             if (status == .pass and captured_logs.len > 0) {
-                if (std.mem.indexOf(u8, captured_logs, "(warn):") != null or
-                    std.mem.indexOf(u8, captured_logs, "(err):") != null or
-                    std.mem.indexOf(u8, captured_logs, "(error):") != null or
-                    std.mem.indexOf(u8, captured_logs, "[warning]:") != null or
-                    std.mem.indexOf(u8, captured_logs, "[error]:") != null)
+                if (std.mem.find(u8, captured_logs, "(warn):") != null or
+                    std.mem.find(u8, captured_logs, "(err):") != null or
+                    std.mem.find(u8, captured_logs, "(error):") != null or
+                    std.mem.find(u8, captured_logs, "[warning]:") != null or
+                    std.mem.find(u8, captured_logs, "[error]:") != null)
                 {
                     Printer.status(status, "{s} ({d:.2}ms) [with log output]\n", .{ friendly_name, ms });
                     if (test_options.show_logs) {
@@ -410,7 +410,7 @@ pub const panic = std.debug.FullPanic(struct {
 fn isUnnamed(t: std.builtin.TestFn) bool {
     const marker = ".test_";
     const test_name = t.name;
-    const index = std.mem.indexOf(u8, test_name, marker) orelse return false;
+    const index = std.mem.find(u8, test_name, marker) orelse return false;
     _ = std.fmt.parseInt(u32, test_name[index + marker.len ..], 10) catch return false;
     return true;
 }

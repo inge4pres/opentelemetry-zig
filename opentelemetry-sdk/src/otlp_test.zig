@@ -391,7 +391,7 @@ fn assertUncompressedJsonMetricsBodyCanBeParsed(request: *http.Server.Request) a
     // Basic validation that we received a non-empty JSON body
     try std.testing.expect(body.len > 0);
     // JSON uses camelCase for field names
-    try std.testing.expect(std.mem.indexOf(u8, body, "resourceMetrics") != null);
+    try std.testing.expect(std.mem.find(u8, body, "resourceMetrics") != null);
 
     try request.respond("", .{ .status = .ok });
 }
@@ -412,10 +412,10 @@ fn assertJsonAttributeValueNotDoubleNested(request: *http.Server.Request) anyerr
 
     // The faulty serialization includes a double "value" nesting from the oneof field.
     // Assert the pattern is absent — this fails when the zig-protobuf bug is present.
-    try std.testing.expect(std.mem.indexOf(u8, body, "\"value\":{\"value\":") == null);
+    try std.testing.expect(std.mem.find(u8, body, "\"value\":{\"value\":") == null);
 
     // The string value must be present and at the correct nesting level.
-    try std.testing.expect(std.mem.indexOf(u8, body, "stringValue") != null);
+    try std.testing.expect(std.mem.find(u8, body, "stringValue") != null);
 
     try request.respond("", .{ .status = .ok });
 }

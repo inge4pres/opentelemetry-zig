@@ -881,7 +881,7 @@ test "Configuration OTEL_SERVICE_NAME default is unknown_service:<executable>" {
     if (name.len > "unknown_service".len) {
         try std.testing.expectEqual(@as(u8, ':'), name["unknown_service".len]);
         // The concatenated part is a bare executable name, never a path.
-        try std.testing.expect(std.mem.indexOfScalar(u8, name, std.fs.path.sep) == null);
+        try std.testing.expect(std.mem.findScalar(u8, name, std.fs.path.sep) == null);
     }
 }
 

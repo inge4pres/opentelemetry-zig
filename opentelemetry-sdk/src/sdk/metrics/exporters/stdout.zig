@@ -140,6 +140,6 @@ test "exporters/stdout" {
     try std.testing.expect(read.len > 0);
 
     // In Zig 0.15.1, the {any} format changed, so just check for some expected content
-    try std.testing.expect(std.mem.indexOf(u8, read, ".scope") != null);
-    try std.testing.expect(std.mem.indexOf(u8, read, ".name") != null);
+    try std.testing.expect(std.mem.find(u8, read, ".scope") != null);
+    try std.testing.expect(std.mem.find(u8, read, ".name") != null);
 }

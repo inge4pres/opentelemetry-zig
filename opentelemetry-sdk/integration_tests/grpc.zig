@@ -125,11 +125,11 @@ fn testMetricsOverGrpc(
     };
     defer allocator.free(json_content);
 
-    const has_counter = std.mem.indexOf(u8, json_content, "http.server.requests") != null;
-    const has_histogram = std.mem.indexOf(u8, json_content, "http.server.duration") != null;
-    const has_resource_metrics = std.mem.indexOf(u8, json_content, "resourceMetrics") != null or
-        std.mem.indexOf(u8, json_content, "resource_metrics") != null;
-    const has_scope_name = std.mem.indexOf(u8, json_content, scope_name) != null;
+    const has_counter = std.mem.find(u8, json_content, "http.server.requests") != null;
+    const has_histogram = std.mem.find(u8, json_content, "http.server.duration") != null;
+    const has_resource_metrics = std.mem.find(u8, json_content, "resourceMetrics") != null or
+        std.mem.find(u8, json_content, "resource_metrics") != null;
+    const has_scope_name = std.mem.find(u8, json_content, scope_name) != null;
 
     if (!has_counter or !has_histogram or !has_resource_metrics or !has_scope_name) {
         std.debug.print("  ERROR: gRPC metrics JSON doesn't contain expected data\n", .{});
@@ -199,10 +199,10 @@ fn testTracesOverGrpc(
     };
     defer allocator.free(json_content);
 
-    const has_span = std.mem.indexOf(u8, json_content, "/api/orders") != null;
-    const has_resource_spans = std.mem.indexOf(u8, json_content, "resourceSpans") != null or
-        std.mem.indexOf(u8, json_content, "resource_spans") != null;
-    const has_scope_name = std.mem.indexOf(u8, json_content, scope_name) != null;
+    const has_span = std.mem.find(u8, json_content, "/api/orders") != null;
+    const has_resource_spans = std.mem.find(u8, json_content, "resourceSpans") != null or
+        std.mem.find(u8, json_content, "resource_spans") != null;
+    const has_scope_name = std.mem.find(u8, json_content, scope_name) != null;
 
     if (!has_span or !has_resource_spans or !has_scope_name) {
         std.debug.print("  ERROR: gRPC traces JSON doesn't contain expected data\n", .{});
@@ -277,11 +277,11 @@ fn testLogsOverGrpc(
     };
     defer allocator.free(json_content);
 
-    const has_grpc_log = std.mem.indexOf(u8, json_content, "gRPC info log") != null;
-    const has_resource_logs = std.mem.indexOf(u8, json_content, "resourceLogs") != null or
-        std.mem.indexOf(u8, json_content, "resource_logs") != null;
-    const has_service_name = std.mem.indexOf(u8, json_content, service_name) != null;
-    const has_transport_attr = std.mem.indexOf(u8, json_content, "grpc") != null;
+    const has_grpc_log = std.mem.find(u8, json_content, "gRPC info log") != null;
+    const has_resource_logs = std.mem.find(u8, json_content, "resourceLogs") != null or
+        std.mem.find(u8, json_content, "resource_logs") != null;
+    const has_service_name = std.mem.find(u8, json_content, service_name) != null;
+    const has_transport_attr = std.mem.find(u8, json_content, "grpc") != null;
 
     if (!has_grpc_log or !has_resource_logs or !has_service_name) {
         std.debug.print("  ERROR: gRPC logs JSON doesn't contain expected data\n", .{});

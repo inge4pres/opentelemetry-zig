@@ -111,8 +111,8 @@ test "WriterExporter" {
     try std.testing.expect(out_buf.items.len > 0);
 
     // Assert that the output contains expected log data
-    std.debug.assert(std.mem.indexOf(u8, out_buf.items, "test log message") != null);
-    std.debug.assert(std.mem.indexOf(u8, out_buf.items, "INFO") != null);
-    std.debug.assert(std.mem.indexOf(u8, out_buf.items, "observed_timestamp") != null);
-    std.debug.assert(std.mem.indexOf(u8, out_buf.items, "test-logger") != null);
+    std.debug.assert(std.mem.find(u8, out_buf.items, "test log message") != null);
+    std.debug.assert(std.mem.find(u8, out_buf.items, "INFO") != null);
+    std.debug.assert(std.mem.find(u8, out_buf.items, "observed_timestamp") != null);
+    std.debug.assert(std.mem.find(u8, out_buf.items, "test-logger") != null);
 }

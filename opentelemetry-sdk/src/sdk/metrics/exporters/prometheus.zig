@@ -314,7 +314,7 @@ pub const PrometheusFormatter = struct {
         if (std.mem.eql(u8, unit, "1")) return try self.allocator.dupe(u8, "ratio");
 
         // Convert "/" to "_per_"
-        if (std.mem.indexOf(u8, unit, "/")) |_| {
+        if (std.mem.find(u8, unit, "/")) |_| {
             var result = std.array_list.Managed(u8).init(self.allocator);
             errdefer result.deinit();
 
@@ -785,7 +785,7 @@ test "PrometheusFormatter: format with labels and escaping" {
     try writer_alloc.writer.flush();
 
     // Verify label escaping
-    try std.testing.expect(std.mem.indexOf(u8, writer_alloc.writer.buffer[0..writer_alloc.writer.end], "path=\"/api/\\\"test\\\"\\n\"") != null);
+    try std.testing.expect(std.mem.find(u8, writer_alloc.writer.buffer[0..writer_alloc.writer.end], "path=\"/api/\\\"test\\\"\\n\"") != null);
 }
 
 test "PrometheusFormatter: metric name with unit conversion" {
@@ -869,12 +869,12 @@ test "PrometheusFormatter: histogram formatting" {
     const formatted_output = writer_alloc.writer.buffer[0..writer_alloc.writer.end];
 
     // Verify histogram output contains buckets, sum, and count
-    try std.testing.expect(std.mem.indexOf(u8, formatted_output, "request_duration_bucket{le=\"0.1\"} 10") != null);
-    try std.testing.expect(std.mem.indexOf(u8, formatted_output, "request_duration_bucket{le=\"0.5\"} 25") != null);
-    try std.testing.expect(std.mem.indexOf(u8, formatted_output, "request_duration_bucket{le=\"1\"} 40") != null);
-    try std.testing.expect(std.mem.indexOf(u8, formatted_output, "request_duration_bucket{le=\"+Inf\"} 50") != null);
-    try std.testing.expect(std.mem.indexOf(u8, formatted_output, "request_duration_sum 15.5") != null);
-    try std.testing.expect(std.mem.indexOf(u8, formatted_output, "request_duration_count 50") != null);
+    try std.testing.expect(std.mem.find(u8, formatted_output, "request_duration_bucket{le=\"0.1\"} 10") != null);
+    try std.testing.expect(std.mem.find(u8, formatted_output, "request_duration_bucket{le=\"0.5\"} 25") != null);
+    try std.testing.expect(std.mem.find(u8, formatted_output, "request_duration_bucket{le=\"1\"} 40") != null);
+    try std.testing.expect(std.mem.find(u8, formatted_output, "request_duration_bucket{le=\"+Inf\"} 50") != null);
+    try std.testing.expect(std.mem.find(u8, formatted_output, "request_duration_sum 15.5") != null);
+    try std.testing.expect(std.mem.find(u8, formatted_output, "request_duration_count 50") != null);
 }
 
 test "PrometheusFormatter: type follows the aggregated data" {
@@ -920,10 +920,10 @@ test "PrometheusFormatter: type follows the aggregated data" {
 
     const formatted_output = writer_alloc.writer.buffer[0..writer_alloc.writer.end];
 
-    try std.testing.expect(std.mem.indexOf(u8, formatted_output, "# TYPE counter_as_histogram histogram\n") != null);
-    try std.testing.expect(std.mem.indexOf(u8, formatted_output, "counter_as_histogram_count 1\n") != null);
-    try std.testing.expect(std.mem.indexOf(u8, formatted_output, "# TYPE histogram_as_sum_total counter\n") != null);
-    try std.testing.expect(std.mem.indexOf(u8, formatted_output, "histogram_as_sum_total 42\n") != null);
+    try std.testing.expect(std.mem.find(u8, formatted_output, "# TYPE counter_as_histogram histogram\n") != null);
+    try std.testing.expect(std.mem.find(u8, formatted_output, "counter_as_histogram_count 1\n") != null);
+    try std.testing.expect(std.mem.find(u8, formatted_output, "# TYPE histogram_as_sum_total counter\n") != null);
+    try std.testing.expect(std.mem.find(u8, formatted_output, "histogram_as_sum_total 42\n") != null);
 }
 
 // HTTP Server Lifecycle Tests

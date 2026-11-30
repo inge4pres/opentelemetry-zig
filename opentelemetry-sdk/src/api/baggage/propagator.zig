@@ -183,7 +183,7 @@ fn parseBaggageHeader(allocator: std.mem.Allocator, header_value: []const u8) !?
     while (entries.next()) |entry| {
         // Empty key or value is skipped
         // A `;` in the key means the member never began with an assignment => empty key
-        if (entry.name.len == 0 or std.mem.indexOfScalar(u8, entry.name, ';') != null or entry.value == null) continue;
+        if (entry.name.len == 0 or std.mem.findScalar(u8, entry.name, ';') != null or entry.value == null) continue;
 
         var parts = std.mem.splitScalar(u8, entry.value orelse unreachable, ';');
         const encoded_value = std.mem.trim(u8, parts.first(), &std.ascii.whitespace);
@@ -368,7 +368,7 @@ test "inject and extract simple baggage" {
     try inject(allocator, baggage, &headers, HttpSetter);
 
     const header_value = headers.get("baggage").?;
-    try std.testing.expect(std.mem.indexOf(u8, header_value, "user_id=alice") != null);
+    try std.testing.expect(std.mem.find(u8, header_value, "user_id=alice") != null);
 
     var extracted = (try extract(allocator, &headers, HttpGetter)).?;
     defer extracted.deinit();

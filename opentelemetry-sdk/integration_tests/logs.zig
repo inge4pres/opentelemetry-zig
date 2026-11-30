@@ -79,10 +79,10 @@ fn testLogs(
     const json_content = try common.readJsonFile(allocator, io, tmp_dir, "logs.json");
     defer allocator.free(json_content);
 
-    const has_test_logs = std.mem.indexOf(u8, json_content, "Test") != null;
-    const has_resource_logs = std.mem.indexOf(u8, json_content, "resourceLogs") != null or
-        std.mem.indexOf(u8, json_content, "resource_logs") != null;
-    const has_integration_test = std.mem.indexOf(u8, json_content, "integration-test") != null;
+    const has_test_logs = std.mem.find(u8, json_content, "Test") != null;
+    const has_resource_logs = std.mem.find(u8, json_content, "resourceLogs") != null or
+        std.mem.find(u8, json_content, "resource_logs") != null;
+    const has_integration_test = std.mem.find(u8, json_content, "integration-test") != null;
 
     if (!has_test_logs or !has_resource_logs or !has_integration_test) {
         std.debug.print("  ERROR: Logs JSON doesn't contain expected data\n", .{});
@@ -161,10 +161,10 @@ fn testLogsWithCompression(
     };
     defer allocator.free(json_content);
 
-    const has_compressed_logs = std.mem.indexOf(u8, json_content, "Compressed log") != null;
-    const has_resource_logs = std.mem.indexOf(u8, json_content, "resourceLogs") != null or
-        std.mem.indexOf(u8, json_content, "resource_logs") != null;
-    const has_compression_attr = std.mem.indexOf(u8, json_content, "gzip") != null;
+    const has_compressed_logs = std.mem.find(u8, json_content, "Compressed log") != null;
+    const has_resource_logs = std.mem.find(u8, json_content, "resourceLogs") != null or
+        std.mem.find(u8, json_content, "resource_logs") != null;
+    const has_compression_attr = std.mem.find(u8, json_content, "gzip") != null;
 
     if (!has_compressed_logs or !has_resource_logs) {
         std.debug.print("  ERROR: Compressed logs JSON doesn't contain expected data\n", .{});

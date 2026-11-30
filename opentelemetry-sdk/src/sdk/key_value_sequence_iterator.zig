@@ -43,7 +43,7 @@ pub fn KeyValueSequenceIterator(comptime separator: u8, comptime kv_separator: u
                 // A whitespace-only entry has nothing worth reporting.
                 if (entry.len == 0) continue;
 
-                const index = std.mem.indexOfScalar(u8, entry, kv_separator) orelse {
+                const index = std.mem.findScalar(u8, entry, kv_separator) orelse {
                     return .{ .name = entry, .value = null };
                 };
                 return .{ .name = trim(entry[0..index]), .value = trim(entry[index + 1 ..]) };

@@ -397,7 +397,7 @@ fn buildExamples(
         if (helpers.getZigFileName(file.name)) |name| {
             // Discard the modules that do not match the filter
             if (name_filter) |filter| {
-                if (std.mem.indexOf(u8, name, filter) == null) continue;
+                if (std.mem.find(u8, name, filter) == null) continue;
             }
             const file_name = try examples_dir.join(b.allocator, file.name);
 

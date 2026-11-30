@@ -204,7 +204,7 @@ fn encodeOtlpJson(data: anytype, allocator: std.mem.Allocator) ![]const u8 {
     // Quotes inside JSON strings are escaped, so this only matches the end of an object key.
     const key_end = "Id\":\"";
     var cursor: usize = 0;
-    while (std.mem.indexOfPos(u8, json, cursor, key_end)) |key_pos| {
+    while (std.mem.findPos(u8, json, cursor, key_end)) |key_pos| {
         const value_start = key_pos + key_end.len;
         try out.writer.writeAll(json[cursor..value_start]);
         cursor = value_start;
@@ -215,7 +215,7 @@ fn encodeOtlpJson(data: anytype, allocator: std.mem.Allocator) ![]const u8 {
             !std.mem.endsWith(u8, key, "\"parentSpanId")) continue;
 
         // Base64 has no quotes, so the next one closes the value.
-        const value_end = std.mem.indexOfScalarPos(u8, json, value_start, '"').?;
+        const value_end = std.mem.findScalarPos(u8, json, value_start, '"').?;
         const encoded = json[value_start..value_end];
         var id: [16]u8 = undefined;
         const id_len = try std.base64.standard.Decoder.calcSizeForSlice(encoded);
@@ -408,7 +408,7 @@ pub const ConfigOptions = struct {
 
     // Splits the scheme, if any, from a bare host:port or a full URL.
     fn splitScheme(raw: []const u8) !struct { scheme: ?Scheme, rest: []const u8 } {
-        if (std.mem.indexOf(u8, raw, "://") == null) return .{ .scheme = null, .rest = raw };
+        if (std.mem.find(u8, raw, "://") == null) return .{ .scheme = null, .rest = raw };
         const uri = Uri.parse(raw) catch return ConfigError.InvalidEndpoint;
         var buf: ["https".len]u8 = undefined;
         if (uri.scheme.len > buf.len) return ConfigError.InvalidScheme;
@@ -1172,7 +1172,7 @@ fn parseHeaders(allocator: std.mem.Allocator, key_values: []const u8) ![]std.htt
             return ConfigError.InvalidHeadersSyntax;
         }
         const value = entry.value orelse return ConfigError.InvalidHeadersSyntax;
-        if (std.mem.indexOfScalar(u8, key, ';') != null or std.mem.indexOfScalar(u8, value, ';') != null) {
+        if (std.mem.findScalar(u8, key, ';') != null or std.mem.findScalar(u8, value, ';') != null) {
             return ConfigError.InvalidHeadersSyntax;
         }
         // Fail when the sum of all bytes for the headers overflows.
@@ -1419,9 +1419,9 @@ test "otlp http_json encodes trace and span IDs as lowercase hex" {
 
     try std.testing.expectEqual(2, std.mem.count(u8, traces, "\"traceId\":\"0123456789abcdef1032547698badcfe\""));
     try std.testing.expectEqual(2, std.mem.count(u8, traces, "\"spanId\":\"0123456789abcdef\""));
-    try std.testing.expect(std.mem.indexOf(u8, traces, "\"parentSpanId\":\"fedcba9876543210\"") != null);
+    try std.testing.expect(std.mem.find(u8, traces, "\"parentSpanId\":\"fedcba9876543210\"") != null);
     // Other bytes fields keep the protobuf JSON base64 encoding.
-    try std.testing.expect(std.mem.indexOf(u8, traces, "\"bytesValue\":\"ASNFZ4mrze8=\"") != null);
+    try std.testing.expect(std.mem.find(u8, traces, "\"bytesValue\":\"ASNFZ4mrze8=\"") != null);
 
     var log_records = [_]pblogs.LogRecord{
         .{ .trace_id = &trace_id, .span_id = &span_id, .body = .{ .value = .{ .string_value = "\"traceId\":\"AAAA\"" } } },
@@ -1433,11 +1433,11 @@ test "otlp http_json encodes trace and span IDs as lowercase hex" {
     const logs = try (Signal.Data{ .logs = .{ .resource_logs = .fromOwnedSlice(&resource_logs) } }).toOwnedSlice(allocator, .http_json);
     defer allocator.free(logs);
 
-    try std.testing.expect(std.mem.indexOf(u8, logs, "\"traceId\":\"0123456789abcdef1032547698badcfe\",\"spanId\":\"0123456789abcdef\"") != null);
+    try std.testing.expect(std.mem.find(u8, logs, "\"traceId\":\"0123456789abcdef1032547698badcfe\",\"spanId\":\"0123456789abcdef\"") != null);
     try std.testing.expectEqual(1, std.mem.count(u8, logs, "\"traceId\":"));
     try std.testing.expectEqual(1, std.mem.count(u8, logs, "\"spanId\":"));
     // A key-like sequence inside a string value is left untouched.
-    try std.testing.expect(std.mem.indexOf(u8, logs, "\"stringValue\":\"\\\"traceId\\\":\\\"AAAA\\\"\"") != null);
+    try std.testing.expect(std.mem.find(u8, logs, "\"stringValue\":\"\\\"traceId\\\":\\\"AAAA\\\"\"") != null);
 }
 
 // Integration tests

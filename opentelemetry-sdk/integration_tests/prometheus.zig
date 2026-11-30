@@ -134,89 +134,89 @@ fn validateHttpResponse(response: []const u8) !void {
         return error.InvalidHttpStatus;
     }
 
-    if (std.mem.indexOf(u8, response, "Content-Type: text/plain; version=0.0.4")) |_| {} else {
+    if (std.mem.find(u8, response, "Content-Type: text/plain; version=0.0.4")) |_| {} else {
         std.log.err("Missing or incorrect Content-Type header", .{});
         return error.InvalidContentType;
     }
 }
 
 fn extractHttpBody(response: []const u8) ?[]const u8 {
-    if (std.mem.indexOf(u8, response, "\r\n\r\n")) |pos| {
+    if (std.mem.find(u8, response, "\r\n\r\n")) |pos| {
         return response[pos + 4 ..];
     }
     return null;
 }
 
 fn validatePrometheusFormat(body: []const u8) !void {
-    if (std.mem.indexOf(u8, body, "# HELP")) |_| {} else {
+    if (std.mem.find(u8, body, "# HELP")) |_| {} else {
         std.log.err("Missing # HELP lines in Prometheus output", .{});
         return error.MissingHelpLines;
     }
 
-    if (std.mem.indexOf(u8, body, "# TYPE")) |_| {} else {
+    if (std.mem.find(u8, body, "# TYPE")) |_| {} else {
         std.log.err("Missing # TYPE lines in Prometheus output", .{});
         return error.MissingTypeLines;
     }
 }
 
 fn validateMetricContent(body: []const u8) !void {
-    if (std.mem.indexOf(u8, body, "http_requests_total{")) |_| {
+    if (std.mem.find(u8, body, "http_requests_total{")) |_| {
         std.log.info("  ✓ Found http_requests_total counter", .{});
     } else {
         std.log.err("Missing http_requests_total in output", .{});
         return error.MissingCounter;
     }
 
-    if (std.mem.indexOf(u8, body, "path=\"/api/users\"")) |_| {
+    if (std.mem.find(u8, body, "path=\"/api/users\"")) |_| {
         std.log.info("  ✓ Found path label", .{});
     } else {
         std.log.err("Missing path label in counter", .{});
         return error.MissingLabels;
     }
 
-    if (std.mem.indexOf(u8, body, "method=\"GET\"")) |_| {
+    if (std.mem.find(u8, body, "method=\"GET\"")) |_| {
         std.log.info("  ✓ Found method label", .{});
     } else {
         std.log.err("Missing method label in counter", .{});
         return error.MissingLabels;
     }
 
-    if (std.mem.indexOf(u8, body, "otel_scope_name=\"integration.test.prometheus\"")) |_| {
+    if (std.mem.find(u8, body, "otel_scope_name=\"integration.test.prometheus\"")) |_| {
         std.log.info("  ✓ Found scope name label", .{});
     } else {
         std.log.err("Missing otel_scope_name label", .{});
         return error.MissingScopeLabels;
     }
 
-    if (std.mem.indexOf(u8, body, "temperature_C{")) |_| {
+    if (std.mem.find(u8, body, "temperature_C{")) |_| {
         std.log.info("  ✓ Found temperature_C gauge", .{});
     } else {
         std.log.err("Missing temperature_C gauge", .{});
         return error.MissingGauge;
     }
 
-    if (std.mem.indexOf(u8, body, "response_time_seconds_bucket{")) |_| {
+    if (std.mem.find(u8, body, "response_time_seconds_bucket{")) |_| {
         std.log.info("  ✓ Found histogram buckets", .{});
     } else {
         std.log.err("Missing response_time_seconds_bucket", .{});
         return error.MissingHistogramBucket;
     }
 
-    if (std.mem.indexOf(u8, body, "response_time_seconds_sum")) |_| {
+    if (std.mem.find(u8, body, "response_time_seconds_sum")) |_| {
         std.log.info("  ✓ Found histogram sum", .{});
     } else {
         std.log.err("Missing response_time_seconds_sum", .{});
         return error.MissingHistogramSum;
     }
 
-    if (std.mem.indexOf(u8, body, "response_time_seconds_count")) |_| {
+    if (std.mem.find(u8, body, "response_time_seconds_count")) |_| {
         std.log.info("  ✓ Found histogram count", .{});
     } else {
         std.log.err("Missing response_time_seconds_count", .{});
         return error.MissingHistogramCount;
     }
 
-    if (std.mem.indexOf(u8, body, "le=\"")) |_| {
+    if (std.mem.find(u8, body, "le=\"")) |_| {
         std.log.info("  ✓ Found le label in histogram", .{});
     } else {
         std.log.err("Missing le label in histogram", .{});

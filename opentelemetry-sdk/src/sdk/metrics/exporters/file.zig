@@ -196,6 +196,6 @@ test "FileExporter export to file" {
     const content_slice = content[0..content_len];
 
     // Should contain expected JSON fields
-    try std.testing.expect(std.mem.indexOf(u8, content_slice, "resourceMetrics") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content_slice, "test-counter") != null);
+    try std.testing.expect(std.mem.find(u8, content_slice, "resourceMetrics") != null);
+    try std.testing.expect(std.mem.find(u8, content_slice, "test-counter") != null);
 }

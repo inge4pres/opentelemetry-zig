@@ -71,7 +71,7 @@ fn testMetricsHttpJson(
 
     std.debug.print("  ✓ Collector parsed http/json payload and wrote metric 'test_counter_http_json'\n", .{});
 
-    if (std.mem.indexOf(u8, json_content, "http_json") != null) {
+    if (std.mem.find(u8, json_content, "http_json") != null) {
         std.debug.print("  ✓ String attribute 'format=http_json' found — AnyValue oneof correctly serialized\n", .{});
     } else {
         std.debug.print("  WARNING: string attribute value not found in collector output\n", .{});

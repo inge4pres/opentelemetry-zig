@@ -183,12 +183,12 @@ test InMemoryExporter {
 
     // Verify JSON output contains expected span data
     try std.testing.expect(out_buf.items.len > 0);
-    try std.testing.expect(std.mem.indexOf(u8, out_buf.items, "span-internal") != null);
-    try std.testing.expect(std.mem.indexOf(u8, out_buf.items, "span-client") != null);
-    try std.testing.expect(std.mem.indexOf(u8, out_buf.items, "Internal") != null);
-    try std.testing.expect(std.mem.indexOf(u8, out_buf.items, "Client") != null);
-    try std.testing.expect(std.mem.indexOf(u8, out_buf.items, "trace_id") != null);
-    try std.testing.expect(std.mem.indexOf(u8, out_buf.items, "span_id") != null);
+    try std.testing.expect(std.mem.find(u8, out_buf.items, "span-internal") != null);
+    try std.testing.expect(std.mem.find(u8, out_buf.items, "span-client") != null);
+    try std.testing.expect(std.mem.find(u8, out_buf.items, "Internal") != null);
+    try std.testing.expect(std.mem.find(u8, out_buf.items, "Client") != null);
+    try std.testing.expect(std.mem.find(u8, out_buf.items, "trace_id") != null);
+    try std.testing.expect(std.mem.find(u8, out_buf.items, "span_id") != null);
 
     const ExportedParent = struct { parent_span_id: ?[]const u8 };
     const parsed = try std.json.parseFromSlice([]ExportedParent, std.testing.allocator, out_buf.items, .{

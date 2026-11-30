@@ -236,7 +236,7 @@ fn appendTracestateMembers(trace_state: *TraceState, header: []const u8) !bool {
         member_count += 1;
         if (member_count > max_tracestate_members) return false;
 
-        const separator = std.mem.indexOfScalar(u8, member, '=') orelse return false;
+        const separator = std.mem.findScalar(u8, member, '=') orelse return false;
         const key = member[0..separator];
         const value = member[separator + 1 ..];
         // W3C allows one entry per key; a duplicate invalidates the header

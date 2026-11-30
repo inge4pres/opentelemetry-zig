@@ -90,10 +90,10 @@ fn testTraces(
     const json_content = try common.readJsonFile(allocator, io, tmp_dir, "traces.json");
     defer allocator.free(json_content);
 
-    const has_test_span = std.mem.indexOf(u8, json_content, "test-span") != null;
-    const has_resource_spans = std.mem.indexOf(u8, json_content, "resourceSpans") != null or
-        std.mem.indexOf(u8, json_content, "resource_spans") != null;
-    const has_integration_test = std.mem.indexOf(u8, json_content, "integration-test") != null;
+    const has_test_span = std.mem.find(u8, json_content, "test-span") != null;
+    const has_resource_spans = std.mem.find(u8, json_content, "resourceSpans") != null or
+        std.mem.find(u8, json_content, "resource_spans") != null;
+    const has_integration_test = std.mem.find(u8, json_content, "integration-test") != null;
 
     if (!has_test_span or !has_resource_spans or !has_integration_test) {
         std.debug.print("  ERROR: Traces JSON doesn't contain expected data\n", .{});
@@ -186,10 +186,10 @@ fn testTracesWithCompression(
     };
     defer allocator.free(json_content);
 
-    const has_compressed_span = std.mem.indexOf(u8, json_content, "test-span-compressed") != null;
-    const has_resource_spans = std.mem.indexOf(u8, json_content, "resourceSpans") != null or
-        std.mem.indexOf(u8, json_content, "resource_spans") != null;
-    const has_compression_attr = std.mem.indexOf(u8, json_content, "gzip") != null;
+    const has_compressed_span = std.mem.find(u8, json_content, "test-span-compressed") != null;
+    const has_resource_spans = std.mem.find(u8, json_content, "resourceSpans") != null or
+        std.mem.find(u8, json_content, "resource_spans") != null;
+    const has_compression_attr = std.mem.find(u8, json_content, "gzip") != null;
 
     if (!has_compressed_span or !has_resource_spans) {
         std.debug.print("  ERROR: Compressed traces JSON doesn't contain expected data\n", .{});

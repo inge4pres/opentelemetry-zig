@@ -3,7 +3,7 @@ const std = @import("std");
 pub fn getZigFileName(file_name: []const u8) ?[]const u8 {
     // Get the file name without extension, checking if it ends with '.zig'.
     // If it doesn't end in 'zig' then ignore.
-    const index = std.mem.lastIndexOfScalar(u8, file_name, '.') orelse return null;
+    const index = std.mem.findScalarLast(u8, file_name, '.') orelse return null;
     if (index == 0) return null; // discard dotfiles
     if (!std.mem.eql(u8, file_name[index + 1 ..], "zig")) return null;
     return file_name[0..index];
