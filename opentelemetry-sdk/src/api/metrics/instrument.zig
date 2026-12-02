@@ -1082,19 +1082,46 @@ fn testHistogramCollect(h: *TestHarness) !void {
 }
 
 test "instrument cleans up internal state when datapoints are fetched" {
+    const sdk_view = @import("../../sdk/metrics/view.zig");
     const io = std.testing.io;
-    var h = try TestHarness.init(std.testing.allocator, io);
-    defer h.deinit();
+    const allocator = std.testing.allocator;
+    const mp = try MeterProvider.init(allocator, io, null);
+    defer mp.deinit();
 
-    const meter = try h.mp.getMeter(.{ .name = "test-meter" });
+    const me_delta = try MetricExporter.InMemory(allocator, io, sdk_view.TemporalityDelta, null);
+    defer me_delta.in_memory.deinit();
+    const reader_delta = try MetricReader.init(allocator, io, me_delta.exporter);
+    defer reader_delta.deinit();
+    try mp.addReader(reader_delta);
+
+    const me_cum = try MetricExporter.InMemory(allocator, io, sdk_view.TemporalityCumulative, null);
+    defer me_cum.in_memory.deinit();
+    const reader_cum = try MetricReader.init(allocator, io, me_cum.exporter);
+    defer reader_cum.deinit();
+    try mp.addReader(reader_cum);
+
+    const meter = try mp.getMeter(.{ .name = "test-meter" });
     var c = try meter.createCounter(u64, .{ .name = "test-instrument" });
 
     const val: []const u8 = "test-val";
     try c.add(1, .{ "cde", val });
 
-    const fetched = try h.collect();
-    defer h.freeCollected(fetched);
-    try std.testing.expectEqual(@as(usize, 0), c.storages.items[0].storage.count());
+    try reader_delta.collect();
+    try reader_cum.collect();
+
+    const delta_data = try me_delta.in_memory.fetch(allocator);
+    defer {
+        for (delta_data) |*m| m.deinit(allocator);
+        allocator.free(delta_data);
+    }
+    const cum_data = try me_cum.in_memory.fetch(allocator);
+    defer {
+        for (cum_data) |*m| m.deinit(allocator);
+        allocator.free(cum_data);
+    }
+
+    try std.testing.expectEqual(@as(usize, 0), reader_delta.pipeline.?.sinks.items[0].storage.count());
+    try std.testing.expectEqual(@as(usize, 1), reader_cum.pipeline.?.sinks.items[0].storage.count());
 }
 
 const MetricObserveError = AsyncInstrument.MetricObserveError;

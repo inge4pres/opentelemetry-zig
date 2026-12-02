@@ -53,6 +53,15 @@ pub fn copyNormalizedPoints(comptime From: type, comptime To: type, allocator: s
     return copied;
 }
 
+fn clearPointExemplarCandidates(comptime T: type, allocator: std.mem.Allocator, points: []DataPoint(T)) void {
+    for (points) |*m| {
+        if (m.exemplar_candidate) |*sample| {
+            sample.deinit(allocator);
+            m.exemplar_candidate = null;
+        }
+    }
+}
+
 /// Sum aggregation storage. Keeps running totals keyed by distinct attribute sets.
 pub fn SumStorage(comptime AggType: type) type {
     return struct {
@@ -165,6 +174,11 @@ pub fn SumStorage(comptime AggType: type) type {
         pub fn clearRetainingCapacity(self: *Self) void {
             for (self.aggregated_points.values()) |*m| m.deinit(self.allocator);
             self.aggregated_points.clearRetainingCapacity();
+        }
+
+        /// Clear exemplar candidates while retaining aggregated series.
+        pub fn clearExemplarCandidates(self: *Self) void {
+            clearPointExemplarCandidates(AggType, self.allocator, self.aggregated_points.values());
         }
 
         pub fn count(self: *const Self) usize {
@@ -345,6 +359,11 @@ pub fn LastValueStorage(comptime AggType: type) type {
         pub fn clearRetainingCapacity(self: *Self) void {
             for (self.aggregated_points.values()) |*m| m.deinit(self.allocator);
             self.aggregated_points.clearRetainingCapacity();
+        }
+
+        /// Clear exemplar candidates while retaining aggregated series.
+        pub fn clearExemplarCandidates(self: *Self) void {
+            clearPointExemplarCandidates(AggType, self.allocator, self.aggregated_points.values());
         }
 
         pub fn count(self: *const Self) usize {
@@ -573,6 +592,18 @@ pub const ExplicitBucketHistogramStorage = struct {
         self.explicit_points.clearRetainingCapacity();
     }
 
+    /// Clear exemplar candidates while retaining aggregated histogram series.
+    pub fn clearExemplarCandidates(self: *ExplicitBucketHistogramStorage) void {
+        for (self.explicit_points.values()) |*val| {
+            for (val.bucket_exemplars) |*slot| {
+                if (slot.*) |*sample| {
+                    sample.deinit(self.allocator);
+                    slot.* = null;
+                }
+            }
+        }
+    }
+
     pub fn count(self: *const ExplicitBucketHistogramStorage) usize {
         return self.explicit_points.count();
     }
@@ -735,6 +766,16 @@ pub const ExponentialHistogramStorage = struct {
             val.deinit(self.allocator);
         }
         self.exponential_points.clearRetainingCapacity();
+    }
+
+    /// Clear exemplar candidates while retaining aggregated histogram series.
+    pub fn clearExemplarCandidates(self: *ExponentialHistogramStorage) void {
+        for (self.exponential_points.values()) |*val| {
+            if (val.exemplar_candidate) |*sample| {
+                sample.deinit(self.allocator);
+                val.exemplar_candidate = null;
+            }
+        }
     }
 
     pub fn count(self: *const ExponentialHistogramStorage) usize {

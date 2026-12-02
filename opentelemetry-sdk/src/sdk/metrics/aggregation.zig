@@ -300,6 +300,7 @@ pub const ExponentialHistogramState = struct {
     pub fn toDataPoint(self: *ExponentialHistogramState, allocator: std.mem.Allocator) !ExponentialHistogramDataPoint {
         // Convert sparse bucket maps to dense arrays with offsets
         const positive_result = try bucketsToArrays(allocator, &self.positive_buckets);
+        errdefer allocator.free(positive_result.counts);
         const negative_result = try bucketsToArrays(allocator, &self.negative_buckets);
 
         return ExponentialHistogramDataPoint{

@@ -1942,7 +1942,15 @@ test "exemplar collection windows stay stable across delta cumulative and idle c
             previous_end = timestamps.time_ns;
             const idle = try h.collect();
             defer h.freeCollected(idle);
-            try std.testing.expectEqual(@as(usize, 0), idle.len);
+            if (cumulative) {
+                try std.testing.expectEqual(@as(usize, 1), idle.len);
+                const idle_point = idle[0].data.int[0];
+                try std.testing.expectEqual(total, idle_point.value);
+                try std.testing.expectEqual(initial_start, idle_point.timestamps.?.start_time_ns);
+                try std.testing.expectEqual(@as(usize, 0), idle_point.exemplars.len);
+            } else {
+                try std.testing.expectEqual(@as(usize, 0), idle.len);
+            }
         }
     };
 }

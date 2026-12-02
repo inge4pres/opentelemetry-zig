@@ -43,6 +43,12 @@ pub const Storage = union(enum) {
         }
     }
 
+    pub fn clearExemplarCandidates(self: *Storage) void {
+        switch (self.*) {
+            inline else => |*s| s.clearExemplarCandidates(),
+        }
+    }
+
     pub fn count(self: *const Storage) usize {
         return switch (self.*) {
             inline else => |*s| s.count(),
@@ -82,6 +88,7 @@ pub const StorageSink = struct {
     instrument_lock: *std.Io.Mutex,
     attribute_filter: ?view.AttributeFilter,
     exemplar_reservoir: ?exemplar.ReservoirFactory,
+    temporality: view.Temporality,
     is_float: bool,
     collection_start_ns: u64,
     storage: Storage,
@@ -169,18 +176,26 @@ pub const StorageSink = struct {
             return null;
         }
 
+        var start_ns = self.collection_start_ns;
         const raw_data: MeasurementsData = blk: {
             errdefer self.instrument_lock.unlock(io);
             break :blk switch (self.storage) {
-                .sum_int => |*s| .{ .int = try s.snapshot(allocator, &self.collection_start_ns) },
-                .sum_double => |*s| .{ .double = try s.snapshot(allocator, &self.collection_start_ns) },
-                .last_value_int => |*s| .{ .int = try s.snapshot(allocator, &self.collection_start_ns) },
-                .last_value_double => |*s| .{ .double = try s.snapshot(allocator, &self.collection_start_ns) },
-                .explicit_histogram => |*s| .{ .histogram = try s.snapshot(allocator, &self.collection_start_ns) },
-                .exponential_histogram => |*s| .{ .exponential_histogram = try s.snapshot(allocator, &self.collection_start_ns) },
+                .sum_int => |*s| .{ .int = try s.snapshot(allocator, &start_ns) },
+                .sum_double => |*s| .{ .double = try s.snapshot(allocator, &start_ns) },
+                .last_value_int => |*s| .{ .int = try s.snapshot(allocator, &start_ns) },
+                .last_value_double => |*s| .{ .double = try s.snapshot(allocator, &start_ns) },
+                .explicit_histogram => |*s| .{ .histogram = try s.snapshot(allocator, &start_ns) },
+                .exponential_histogram => |*s| .{ .exponential_histogram = try s.snapshot(allocator, &start_ns) },
             };
         };
-        self.storage.clearRetainingCapacity();
+        if (self.temporality == .Cumulative) {
+            // Cumulative storages keep their accumulated state and original start time across collections,
+            // clearing only exemplar candidates so idle collections do not replay sampled exemplars.
+            self.storage.clearExemplarCandidates();
+        } else {
+            self.collection_start_ns = start_ns;
+            self.storage.clearRetainingCapacity();
+        }
         self.instrument_lock.unlock(io);
 
         var owned_raw = raw_data;
@@ -472,6 +487,7 @@ pub const Pipeline = struct {
             .instrument_lock = lock_ptr,
             .attribute_filter = config.attribute_filter,
             .exemplar_reservoir = config.exemplar_reservoir,
+            .temporality = self.reader.temporality(instr.kind),
             .is_float = is_float,
             .collection_start_ns = @intCast(std.Io.Clock.real.now(self.io).nanoseconds),
             .storage = self.buildStorage(agg, is_float, instr.kind.isMonotonic()),
@@ -649,7 +665,6 @@ pub const Pipeline = struct {
             };
             errdefer measurement.deinit(collect_allocator);
 
-            try self.reader.temporal_aggregation.process(&measurement, self.reader.temporality);
             try results.append(collect_allocator, measurement);
         }
     }
@@ -1391,4 +1406,228 @@ test "pipeline: invalid observable aggregation logs error and preserves healthy 
     }
     try std.testing.expect(saw_sync);
     try std.testing.expect(saw_async);
+}
+
+test "pipeline: cumulative and delta readers track temporality in storage" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+
+    const mp = try MeterProvider.init(allocator, io, null);
+    defer mp.deinit();
+
+    const me_cum = try MetricExporter.InMemory(allocator, io, view.TemporalityCumulative, null);
+    defer me_cum.in_memory.deinit();
+    const reader_cum = try MetricReader.init(allocator, io, me_cum.exporter);
+    defer reader_cum.deinit();
+    try mp.addReader(reader_cum);
+
+    const me_delta = try MetricExporter.InMemory(allocator, io, view.TemporalityDelta, null);
+    defer me_delta.in_memory.deinit();
+    const reader_delta = try MetricReader.init(allocator, io, me_delta.exporter);
+    defer reader_delta.deinit();
+    try mp.addReader(reader_delta);
+
+    const meter = try mp.getMeter(.{ .name = "temporality-storage" });
+    const counter = try meter.createCounter(u64, .{ .name = "requests" });
+    const hist = try meter.createHistogram(f64, .{ .name = "latency" });
+    const gauge = try meter.createGauge(i64, .{ .name = "queue" });
+
+    // Cycle 1: initial recordings
+    try counter.add(10, .{});
+    try hist.record(2.0, .{});
+    try gauge.record(50, .{});
+
+    try reader_cum.collect();
+    try reader_delta.collect();
+
+    var cum_initial_counter_start: u64 = 0;
+    var cum_initial_hist_start: u64 = 0;
+    var cum_initial_gauge_start: u64 = 0;
+    var delta_first_counter_end: u64 = 0;
+    var delta_first_hist_end: u64 = 0;
+    var delta_first_gauge_end: u64 = 0;
+
+    {
+        const d = try me_cum.in_memory.fetch(allocator);
+        defer {
+            for (d) |*m| m.deinit(allocator);
+            allocator.free(d);
+        }
+        try std.testing.expectEqual(@as(usize, 3), d.len);
+        for (d) |m| {
+            if (std.mem.eql(u8, m.instrumentOptions.name, "requests")) {
+                try std.testing.expectEqual(@as(i64, 10), m.data.int[0].value);
+                cum_initial_counter_start = m.data.int[0].timestamps.?.start_time_ns.?;
+            } else if (std.mem.eql(u8, m.instrumentOptions.name, "latency")) {
+                try std.testing.expectEqual(@as(u64, 1), m.data.histogram[0].value.count);
+                try std.testing.expectEqual(@as(f64, 2.0), m.data.histogram[0].value.sum.?);
+                cum_initial_hist_start = m.data.histogram[0].timestamps.?.start_time_ns.?;
+            } else if (std.mem.eql(u8, m.instrumentOptions.name, "queue")) {
+                try std.testing.expectEqual(@as(i64, 50), m.data.int[0].value);
+                cum_initial_gauge_start = m.data.int[0].timestamps.?.start_time_ns.?;
+            }
+        }
+    }
+    {
+        const d = try me_delta.in_memory.fetch(allocator);
+        defer {
+            for (d) |*m| m.deinit(allocator);
+            allocator.free(d);
+        }
+        try std.testing.expectEqual(@as(usize, 3), d.len);
+        for (d) |m| {
+            if (std.mem.eql(u8, m.instrumentOptions.name, "requests")) {
+                try std.testing.expectEqual(@as(i64, 10), m.data.int[0].value);
+                delta_first_counter_end = m.data.int[0].timestamps.?.time_ns;
+            } else if (std.mem.eql(u8, m.instrumentOptions.name, "latency")) {
+                try std.testing.expectEqual(@as(u64, 1), m.data.histogram[0].value.count);
+                delta_first_hist_end = m.data.histogram[0].timestamps.?.time_ns;
+            } else if (std.mem.eql(u8, m.instrumentOptions.name, "queue")) {
+                try std.testing.expectEqual(@as(i64, 50), m.data.int[0].value);
+                delta_first_gauge_end = m.data.int[0].timestamps.?.time_ns;
+            }
+        }
+    }
+
+    // Cycle 2: more recordings
+    try counter.add(5, .{});
+    try hist.record(4.0, .{});
+    try gauge.record(75, .{});
+
+    try reader_cum.collect();
+    try reader_delta.collect();
+
+    {
+        const d = try me_cum.in_memory.fetch(allocator);
+        defer {
+            for (d) |*m| m.deinit(allocator);
+            allocator.free(d);
+        }
+        try std.testing.expectEqual(@as(usize, 3), d.len);
+        for (d) |m| {
+            if (std.mem.eql(u8, m.instrumentOptions.name, "requests")) {
+                try std.testing.expectEqual(@as(i64, 15), m.data.int[0].value);
+                try std.testing.expectEqual(cum_initial_counter_start, m.data.int[0].timestamps.?.start_time_ns.?);
+            } else if (std.mem.eql(u8, m.instrumentOptions.name, "latency")) {
+                try std.testing.expectEqual(@as(u64, 2), m.data.histogram[0].value.count);
+                try std.testing.expectEqual(@as(f64, 6.0), m.data.histogram[0].value.sum.?);
+                try std.testing.expectEqual(cum_initial_hist_start, m.data.histogram[0].timestamps.?.start_time_ns.?);
+            } else if (std.mem.eql(u8, m.instrumentOptions.name, "queue")) {
+                try std.testing.expectEqual(@as(i64, 75), m.data.int[0].value);
+                try std.testing.expectEqual(cum_initial_gauge_start, m.data.int[0].timestamps.?.start_time_ns.?);
+            }
+        }
+    }
+    {
+        const d = try me_delta.in_memory.fetch(allocator);
+        defer {
+            for (d) |*m| m.deinit(allocator);
+            allocator.free(d);
+        }
+        try std.testing.expectEqual(@as(usize, 3), d.len);
+        for (d) |m| {
+            if (std.mem.eql(u8, m.instrumentOptions.name, "requests")) {
+                try std.testing.expectEqual(@as(i64, 5), m.data.int[0].value);
+                try std.testing.expectEqual(delta_first_counter_end, m.data.int[0].timestamps.?.start_time_ns.?);
+            } else if (std.mem.eql(u8, m.instrumentOptions.name, "latency")) {
+                try std.testing.expectEqual(@as(u64, 1), m.data.histogram[0].value.count);
+                try std.testing.expectEqual(@as(f64, 4.0), m.data.histogram[0].value.sum.?);
+                try std.testing.expectEqual(delta_first_hist_end, m.data.histogram[0].timestamps.?.start_time_ns.?);
+            } else if (std.mem.eql(u8, m.instrumentOptions.name, "queue")) {
+                try std.testing.expectEqual(@as(i64, 75), m.data.int[0].value);
+                try std.testing.expectEqual(delta_first_gauge_end, m.data.int[0].timestamps.?.start_time_ns.?);
+            }
+        }
+    }
+
+    // Cycle 3: idle (no new recordings)
+    try reader_cum.collect();
+    try reader_delta.collect();
+
+    {
+        const d = try me_cum.in_memory.fetch(allocator);
+        defer {
+            for (d) |*m| m.deinit(allocator);
+            allocator.free(d);
+        }
+        try std.testing.expectEqual(@as(usize, 3), d.len);
+        for (d) |m| {
+            if (std.mem.eql(u8, m.instrumentOptions.name, "requests")) {
+                try std.testing.expectEqual(@as(i64, 15), m.data.int[0].value);
+                try std.testing.expectEqual(cum_initial_counter_start, m.data.int[0].timestamps.?.start_time_ns.?);
+            } else if (std.mem.eql(u8, m.instrumentOptions.name, "latency")) {
+                try std.testing.expectEqual(@as(u64, 2), m.data.histogram[0].value.count);
+                try std.testing.expectEqual(cum_initial_hist_start, m.data.histogram[0].timestamps.?.start_time_ns.?);
+            } else if (std.mem.eql(u8, m.instrumentOptions.name, "queue")) {
+                try std.testing.expectEqual(@as(i64, 75), m.data.int[0].value);
+                try std.testing.expectEqual(cum_initial_gauge_start, m.data.int[0].timestamps.?.start_time_ns.?);
+            }
+        }
+    }
+    {
+        const d = try me_delta.in_memory.fetch(allocator);
+        defer allocator.free(d);
+        try std.testing.expectEqual(@as(usize, 0), d.len);
+    }
+
+    // Synchronous instruments must bypass TemporalAggregator completely.
+    try std.testing.expectEqual(@as(usize, 0), reader_cum.temporal_aggregation.ints.count());
+    try std.testing.expectEqual(@as(usize, 0), reader_cum.temporal_aggregation.doubles.count());
+    try std.testing.expectEqual(@as(usize, 0), reader_cum.temporal_aggregation.histograms.count());
+    try std.testing.expectEqual(@as(usize, 0), reader_cum.temporal_aggregation.exponential_histogram.count());
+}
+
+test "pipeline: cumulative storage enforces cardinality limit across collections" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+
+    const mp = try MeterProvider.init(allocator, io, null);
+    defer mp.deinit();
+
+    const me = try MetricExporter.InMemory(allocator, io, view.TemporalityCumulative, null);
+    defer me.in_memory.deinit();
+    const reader = try MetricReader.init(allocator, io, me.exporter);
+    defer reader.deinit();
+    try mp.addReader(reader);
+    reader.pipeline.?.cardinality_limit = 3;
+
+    const meter = try mp.getMeter(.{ .name = "cum-cardinality" });
+    const counter = try meter.createCounter(u64, .{ .name = "hits" });
+
+    // Collect 1: 2 regular series
+    try counter.add(1, .{ "id", @as(i64, 1) });
+    try counter.add(2, .{ "id", @as(i64, 2) });
+    try reader.collect();
+    {
+        const d = try me.in_memory.fetch(allocator);
+        defer {
+            for (d) |*m| m.deinit(allocator);
+            allocator.free(d);
+        }
+        try std.testing.expectEqual(@as(usize, 2), d[0].data.int.len);
+    }
+
+    // Collect 2: 3 new attribute sets must all fold into the single overflow series (2 regular + 1 overflow = 3)
+    try counter.add(3, .{ "id", @as(i64, 3) });
+    try counter.add(4, .{ "id", @as(i64, 4) });
+    try counter.add(5, .{ "id", @as(i64, 5) });
+    try reader.collect();
+    {
+        const d = try me.in_memory.fetch(allocator);
+        defer {
+            for (d) |*m| m.deinit(allocator);
+            allocator.free(d);
+        }
+        try std.testing.expectEqual(@as(usize, 3), d[0].data.int.len);
+        var overflow_total: i64 = 0;
+        for (d[0].data.int) |pt| {
+            const attrs = pt.attributes orelse continue;
+            if (attrs.len == 1 and std.mem.eql(u8, attrs[0].key, "otel.metric.overflow")) {
+                overflow_total = pt.value;
+            }
+        }
+        try std.testing.expectEqual(@as(i64, 12), overflow_total);
+    }
+
+    try std.testing.expectEqual(@as(usize, 0), reader.temporal_aggregation.ints.count());
 }
