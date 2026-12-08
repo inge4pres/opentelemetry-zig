@@ -374,7 +374,7 @@ pub const ConfigOptions = struct {
         if (entryFromEnvMap(environ, "ENDPOINT")) |endpoint| {
             try self.setEndpointFromUrl(endpoint);
         }
-        try self.mergConfigOptionsFromEnvMap(environ, "", self, &self.env_strings);
+        try self.mergeConfigOptionsFromEnvMap(environ, "", self, &self.env_strings);
         if (!std.meta.eql(self.env_strings.tls_opts, TLSOptions{})) self.tls_opts = self.env_strings.tls_opts;
 
         inline for (comptime std.enums.values(Signal)) |signal| {
@@ -386,12 +386,12 @@ pub const ConfigOptions = struct {
             }
             const overrides = self.signal_overrides.getPtr(signal);
             const strings = self.signal_env_strings.getPtr(signal);
-            try self.mergConfigOptionsFromEnvMap(environ, placeholder, overrides, strings);
+            try self.mergeConfigOptionsFromEnvMap(environ, placeholder, overrides, strings);
             overrides.tls_opts = strings.tls_opts;
         }
     }
 
-    fn mergConfigOptionsFromEnvMap(
+    fn mergeConfigOptionsFromEnvMap(
         self: *ConfigOptions,
         environ: *const EnvMap,
         comptime placeholder: []const u8,
@@ -414,9 +414,9 @@ pub const ConfigOptions = struct {
         if (entryFromEnvMap(environ, placeholder ++ "TIMEOUT")) |timeout_str| {
             const timeout_ms: ?u64 = std.fmt.parseInt(u64, timeout_str, 10) catch null;
             if (timeout_ms) |ms| {
-                const timeout_sec = @max(1, @divFloor(ms, std.time.ms_per_s));
-                if (timeout_sec <= max_timeout_sec) {
-                    dst.timeout_sec = if (ms == 0) 0 else timeout_sec;
+                // Check the limit before converting, and round up so exports never time out early.
+                if (ms <= max_timeout_sec * std.time.ms_per_s) {
+                    dst.timeout_sec = (ms + std.time.ms_per_s - 1) / std.time.ms_per_s;
                 } else {
                     log.warn(env_var_prefix ++ placeholder ++ "TIMEOUT value '{s}' exceeds the supported maximum; ignoring setting", .{timeout_str});
                 }
@@ -631,6 +631,30 @@ test "otlp config from env timeout" {
         defer config.deinit();
 
         try std.testing.expectEqual(1, config.timeout_sec);
+    }
+
+    // Fractional seconds round up
+    {
+        var map = EnvMap.init(allocator);
+        defer map.deinit();
+        try map.put("OTEL_EXPORTER_OTLP_TIMEOUT", "1500");
+
+        const config = try ConfigOptions.init(allocator, &map);
+        defer config.deinit();
+
+        try std.testing.expectEqual(2, config.timeout_sec);
+    }
+
+    // The limit applies to the millisecond value, before rounding
+    {
+        var map = EnvMap.init(allocator);
+        defer map.deinit();
+        try map.put("OTEL_EXPORTER_OTLP_TIMEOUT", "600999");
+
+        const config = try ConfigOptions.init(allocator, &map);
+        defer config.deinit();
+
+        try std.testing.expectEqual(10, config.timeout_sec);
     }
 
     // Zero timeout
@@ -1205,18 +1229,22 @@ const HTTPClient = struct {
                 // Use page_allocator for retry thread to avoid lifetime issues with the caller's allocator
                 // The retry thread is detached and may outlive the caller's scope
                 const retry_allocator = std.heap.page_allocator;
-                const cloned_req = try cloneFetchOptions(retry_allocator, fetch_request);
-                const ca_file = (self.config.tls_opts orelse TLSOptions{}).certificate_file;
-                const certificate_file = if (ca_file) |f| try retry_allocator.dupe(u8, f) else null;
-                errdefer if (certificate_file) |f| retry_allocator.free(f);
-                const t = try std.Thread.spawn(.{}, retryRequest, .{
-                    retry_allocator,
-                    self.client.io,
-                    self.config.retryConfig,
-                    certificate_file,
-                    cloned_req,
-                });
-                t.detach();
+                // Scoped so the errdefers cover setup failures only: once spawned, the thread owns these.
+                {
+                    const cloned_req = try cloneFetchOptions(retry_allocator, fetch_request);
+                    errdefer freeFetchOptions(retry_allocator, cloned_req);
+                    const ca_file = (self.config.tls_opts orelse TLSOptions{}).certificate_file;
+                    const certificate_file = if (ca_file) |f| try retry_allocator.dupe(u8, f) else null;
+                    errdefer if (certificate_file) |f| retry_allocator.free(f);
+                    const t = try std.Thread.spawn(.{}, retryRequest, .{
+                        retry_allocator,
+                        self.client.io,
+                        self.config.retryConfig,
+                        certificate_file,
+                        cloned_req,
+                    });
+                    t.detach();
+                }
 
                 return ExportError.RequestEnqueuedForRetry;
             },
@@ -1244,7 +1272,7 @@ const HTTPClient = struct {
             defer retry_count += 1;
 
             var client = newClient(allocator, io, certificate_file) catch |err| {
-                log.err("transport (retry): error loading the certificate file: {}", .{err});
+                log.err("transport (retry): failed to initialize retry HTTP client: {}", .{err});
                 return;
             };
             const response = client.fetch(req_opts) catch |err| {

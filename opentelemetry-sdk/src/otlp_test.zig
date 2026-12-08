@@ -126,6 +126,15 @@ test "otlp HTTPClient send retries on retryable error" {
     defer allocator.free(endpoint);
     config.endpoint = endpoint;
 
+    // The detached retry thread must own its copy of the CA path. An empty bundle is enough over plain text
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "ca.pem", .data = "" });
+    // Resolved from the handle so the test does not depend on tmpDir's on-disk layout.
+    const ca_path = try tmp.dir.realPathFileAlloc(io, "ca.pem", allocator);
+    defer allocator.free(ca_path);
+    config.tls_opts = .{ .certificate_file = ca_path };
+
     var dummy = try emptyMetricsExportRequest(allocator);
     defer dummy.deinit(std.testing.allocator);
 
