@@ -93,7 +93,6 @@ pub const TLSOptions = struct {
 };
 
 /// Payload compression algorithm.
-/// When set to empty string, no compression is used.
 pub const Compression = enum {
     none,
     gzip,
@@ -106,11 +105,21 @@ pub const Compression = enum {
     }
 
     fn fromString(in: []const u8) !Compression {
-        if (std.mem.eql(u8, in, "gzip")) return .gzip;
-        if (std.mem.eql(u8, in, "")) return .none;
-
-        return ConfigError.InvalidCompression;
+        return std.meta.stringToEnum(Compression, in) orelse ConfigError.InvalidCompression;
     }
+};
+
+/// OTLP options that each signal can override.
+/// For each field, null value falls back to the default from `ConfigOptions`.
+/// The signal's endpoint is set in `ConfigOptions.custom_signal_urls` instead.
+pub const SignalOverrides = struct {
+    protocol: ?Protocol = null,
+    compression: ?Compression = null,
+    timeout_sec: ?u64 = null,
+    insecure: ?bool = null,
+    headers: ?[]const u8 = null,
+    /// Each file falls back to the general one on its own.
+    tls_opts: TLSOptions = .{},
 };
 
 /// The type of data being sent to the OTLP endpoint.
@@ -122,6 +131,15 @@ pub const Signal = enum {
     // profiles,
 
     const Self = @This();
+
+    // Names the signal-specific OTEL_EXPORTER_OTLP_<SIGNAL>_* environment variables.
+    fn envVarPlaceholder(self: Self) []const u8 {
+        switch (self) {
+            .metrics => return "METRICS_",
+            .logs => return "LOGS_",
+            .traces => return "TRACES_",
+        }
+    }
 
     fn defaulttHttpPath(self: Self) []const u8 {
         switch (self) {
@@ -279,21 +297,39 @@ pub const ConfigOptions = struct {
     // when parsing the config from environment variables.
     custom_signal_urls: std.AutoHashMapUnmanaged(Signal, []const u8) = .empty,
 
+    /// Per-signal values of the other options, which win over the general ones above.
+    /// Filled in from the OTEL_EXPORTER_OTLP_{TRACES,METRICS,LOGS}_* environment variables,
+    /// so a signal-specific variable also wins over a general value assigned after `init`.
+    signal_overrides: std.EnumArray(Signal, SignalOverrides) = .initFill(.{}),
+
+    // Owned copies of the strings read from the general and the signal-specific variables.
+    // Kept apart from the public fields that point to them so that callers can
+    // reassign those fields without causing invalid frees or leaking these allocations.
+    env_strings: EnvStrings = .{},
+    signal_env_strings: std.EnumArray(Signal, EnvStrings) = .initFill(.{}),
+
     retryConfig: ExpBackoffconfig = .{},
 
     // Tracks whether `endpoint` was allocated by us and must be freed on deinit.
     endpoint_owned: bool = false,
-
-    // Owned copy of headers allocated during environment parsing.
-    // Stored separately from the public `headers` field so that callers can
-    // reassign `headers` without causing invalid frees or leaking this allocation.
-    allocated_headers: ?[]const u8 = null,
 
     // The transport security that the scheme of `endpoint` selects, if it had one.
     // Kept apart from `insecure`, which also applies to signal endpoints without a scheme.
     endpoint_insecure: ?bool = null,
 
     const max_timeout_sec = 600;
+
+    const EnvStrings = struct {
+        headers: ?[]const u8 = null,
+        tls_opts: TLSOptions = .{},
+
+        fn deinit(self: EnvStrings, allocator: std.mem.Allocator) void {
+            if (self.headers) |h| allocator.free(h);
+            inline for (@typeInfo(TLSOptions).@"struct".field_names) |name| {
+                if (@field(self.tls_opts, name)) |path| allocator.free(path);
+            }
+        }
+    };
 
     pub fn init(allocator: std.mem.Allocator, env_map: *const EnvMap) !*ConfigOptions {
         const s = try allocator.create(ConfigOptions);
@@ -307,7 +343,8 @@ pub const ConfigOptions = struct {
 
     pub fn deinit(self: *ConfigOptions) void {
         if (self.endpoint_owned) self.allocator.free(self.endpoint);
-        if (self.allocated_headers) |h| self.allocator.free(h);
+        self.env_strings.deinit(self.allocator);
+        for (self.signal_env_strings.values) |strings| strings.deinit(self.allocator);
         var it = self.custom_signal_urls.valueIterator();
         while (it.next()) |v| self.allocator.free(v.*);
         self.custom_signal_urls.deinit(self.allocator);
@@ -334,74 +371,94 @@ pub const ConfigOptions = struct {
     /// The environment variables are prefixed with "OTEL_EXPORTER_OTLP_",
     /// and they take precedence over the values set in the config.
     fn mergeFromEnvMap(self: *ConfigOptions, environ: *const EnvMap) !void {
-        // customize endpoint and URLs
-        // Strings from the EnvMap are borrowed — dupe them so they outlive the EnvMap.
         if (entryFromEnvMap(environ, "ENDPOINT")) |endpoint| {
             try self.setEndpointFromUrl(endpoint);
         }
-        if (entryFromEnvMap(environ, "TRACES_ENDPOINT")) |traces| {
-            const owned = try self.allocator.dupe(u8, traces);
-            if (try self.custom_signal_urls.fetchPut(self.allocator, Signal.traces, owned)) |old| self.allocator.free(old.value);
+        try self.mergConfigOptionsFromEnvMap(environ, "", self, &self.env_strings);
+        if (!std.meta.eql(self.env_strings.tls_opts, TLSOptions{})) self.tls_opts = self.env_strings.tls_opts;
+
+        inline for (comptime std.enums.values(Signal)) |signal| {
+            const placeholder = comptime signal.envVarPlaceholder();
+            // Strings from the EnvMap are borrowed: dupe them so they outlive the EnvMap.
+            if (entryFromEnvMap(environ, placeholder ++ "ENDPOINT")) |url| {
+                const owned = try self.allocator.dupe(u8, url);
+                if (try self.custom_signal_urls.fetchPut(self.allocator, signal, owned)) |old| self.allocator.free(old.value);
+            }
+            const overrides = self.signal_overrides.getPtr(signal);
+            const strings = self.signal_env_strings.getPtr(signal);
+            try self.mergConfigOptionsFromEnvMap(environ, placeholder, overrides, strings);
+            overrides.tls_opts = strings.tls_opts;
         }
-        if (entryFromEnvMap(environ, "METRICS_ENDPOINT")) |metrics| {
-            const owned = try self.allocator.dupe(u8, metrics);
-            if (try self.custom_signal_urls.fetchPut(self.allocator, Signal.metrics, owned)) |old| self.allocator.free(old.value);
+    }
+
+    fn mergConfigOptionsFromEnvMap(
+        self: *ConfigOptions,
+        environ: *const EnvMap,
+        comptime placeholder: []const u8,
+        dst: anytype,
+        env_strings: *EnvStrings,
+    ) !void {
+        if (entryFromEnvMap(environ, placeholder ++ "COMPRESSION")) |compression| {
+            dst.compression = try Compression.fromString(compression);
         }
-        if (entryFromEnvMap(environ, "LOGS_ENDPOINT")) |logs| {
-            const owned = try self.allocator.dupe(u8, logs);
-            if (try self.custom_signal_urls.fetchPut(self.allocator, Signal.logs, owned)) |old| self.allocator.free(old.value);
+        if (entryFromEnvMap(environ, placeholder ++ "PROTOCOL")) |protocol| {
+            dst.protocol = try Protocol.fromString(protocol);
         }
-        // connection configs
-        if (entryFromEnvMap(environ, "COMPRESSION")) |compression| {
-            self.compression = try Compression.fromString(compression);
-        }
-        if (entryFromEnvMap(environ, "PROTOCOL")) |protocol| {
-            self.protocol = try Protocol.fromString(protocol);
-        }
-        if (entryFromEnvMap(environ, "INSECURE")) |insecure_str| {
-            if (insecure_str.len != 0) {
-                const insecure = std.ascii.eqlIgnoreCase(insecure_str, "true");
-                self.insecure = insecure;
-                if (!insecure and !std.ascii.eqlIgnoreCase(insecure_str, "false")) {
-                    log.warn("invalid OTEL_EXPORTER_OTLP_INSECURE value '{s}'; using false", .{insecure_str});
-                }
+        if (entryFromEnvMap(environ, placeholder ++ "INSECURE")) |insecure_str| {
+            const insecure = std.ascii.eqlIgnoreCase(insecure_str, "true");
+            dst.insecure = insecure;
+            if (!insecure and !std.ascii.eqlIgnoreCase(insecure_str, "false")) {
+                log.warn("invalid " ++ env_var_prefix ++ placeholder ++ "INSECURE value '{s}'; using false", .{insecure_str});
             }
         }
-        if (entryFromEnvMap(environ, "TIMEOUT")) |timeout_str| {
-            if (timeout_str.len != 0) {
-                const timeout_ms: ?u64 = std.fmt.parseInt(u64, timeout_str, 10) catch null;
-                if (timeout_ms) |ms| {
-                    if (ms <= max_timeout_sec * std.time.ms_per_s) {
-                        self.timeout_sec = if (ms == 0) 0 else @max(1, (ms + 999) / 1000);
-                    } else {
-                        log.warn("OTEL_EXPORTER_OTLP_TIMEOUT value '{s}' exceeds the supported maximum; ignoring setting", .{timeout_str});
-                    }
+        if (entryFromEnvMap(environ, placeholder ++ "TIMEOUT")) |timeout_str| {
+            const timeout_ms: ?u64 = std.fmt.parseInt(u64, timeout_str, 10) catch null;
+            if (timeout_ms) |ms| {
+                const timeout_sec = ms * std.time.ms_per_s;
+                if (timeout_sec <= max_timeout_sec) {
+                    dst.timeout_sec = if (ms == 0) 0 else timeout_sec;
                 } else {
-                    log.warn("invalid OTEL_EXPORTER_OTLP_TIMEOUT value '{s}'; ignoring setting", .{timeout_str});
+                    log.warn(env_var_prefix ++ placeholder ++ "TIMEOUT value '{s}' exceeds the supported maximum; ignoring setting", .{timeout_str});
                 }
+            } else {
+                log.warn("invalid " ++ env_var_prefix ++ placeholder ++ "TIMEOUT value '{s}'; ignoring setting", .{timeout_str});
             }
         }
-        if (entryFromEnvMap(environ, "HEADERS")) |headers_val| {
+        if (entryFromEnvMap(environ, placeholder ++ "HEADERS")) |headers_val| {
             const trimmed = std.mem.trim(u8, headers_val, " ");
             if (trimmed.len > 0) {
-                const parsed = try parseHeaders(self.allocator, trimmed);
-                self.allocator.free(parsed);
-
-                if (self.allocated_headers) |h| {
-                    self.allocator.free(h);
-                    self.allocated_headers = null;
-                }
-                const owned = try self.allocator.dupe(u8, trimmed);
-                self.allocated_headers = owned;
-                self.headers = owned;
-            } else {
-                if (self.allocated_headers) |h| {
-                    self.allocator.free(h);
-                    self.allocated_headers = null;
-                }
-                self.headers = null;
+                // Reject a malformed value now rather than on every export.
+                self.allocator.free(try parseHeaders(self.allocator, trimmed));
+                env_strings.headers = try self.allocator.dupe(u8, trimmed);
+                dst.headers = env_strings.headers;
             }
         }
+        if (entryFromEnvMap(environ, placeholder ++ "CERTIFICATE")) |path| {
+            env_strings.tls_opts.certificate_file = try self.allocator.dupe(u8, path);
+        }
+        if (entryFromEnvMap(environ, placeholder ++ "CLIENT_KEY")) |path| {
+            env_strings.tls_opts.client_private_key_file = try self.allocator.dupe(u8, path);
+        }
+        if (entryFromEnvMap(environ, placeholder ++ "CLIENT_CERTIFICATE")) |path| {
+            env_strings.tls_opts.client_certificate_file = try self.allocator.dupe(u8, path);
+        }
+    }
+
+    // The options of `signal`: a copy of self with the signal's overrides in place
+    // of the general values. It borrows all its memory from self: must never be deinit'd.
+    fn forSignal(self: ConfigOptions, signal: Signal) ConfigOptions {
+        const overrides = self.signal_overrides.get(signal);
+        var resolved = self;
+        inline for (@typeInfo(SignalOverrides).@"struct".field_names) |name| {
+            if (comptime std.mem.eql(u8, name, "tls_opts")) continue;
+            if (@field(overrides, name)) |value| @field(resolved, name) = value;
+        }
+        var tls = self.tls_opts orelse TLSOptions{};
+        inline for (@typeInfo(TLSOptions).@"struct".field_names) |name| {
+            if (@field(overrides.tls_opts, name)) |value| @field(tls, name) = value;
+        }
+        if (!std.meta.eql(tls, TLSOptions{})) resolved.tls_opts = tls;
+        return resolved;
     }
 
     const Scheme = @FieldType(ConfigOptions, "scheme");
@@ -439,8 +496,10 @@ pub const ConfigOptions = struct {
 
     /// Looks up `env_var_prefix ++ varSuffix`. The suffix is comptime so the full name is built at
     /// compile time, which needs no buffer and so no assumption about the longest variable name.
+    /// An empty value is returned as null: the spec treats it as unset.
     fn entryFromEnvMap(environ: *const EnvMap, comptime varSuffix: []const u8) ?[]const u8 {
-        return environ.get(env_var_prefix ++ varSuffix);
+        const value = environ.get(env_var_prefix ++ varSuffix) orelse return null;
+        return if (value.len == 0) null else value;
     }
 
     // Builds the full HTTP URL for each signal.
@@ -876,6 +935,79 @@ test "otlp config custom endpoint for signals over gRPC" {
     try std.testing.expectError(ConfigError.InvalidScheme, config.grpcEndpointForSignal(.logs));
 }
 
+test "otlp config from env signal-specific options" {
+    const allocator = std.testing.allocator;
+
+    var map = EnvMap.init(allocator);
+    defer map.deinit();
+    try map.put("OTEL_EXPORTER_OTLP_COMPRESSION", "gzip");
+    try map.put("OTEL_EXPORTER_OTLP_TIMEOUT", "5000");
+    try map.put("OTEL_EXPORTER_OTLP_HEADERS", "general=1");
+    try map.put("OTEL_EXPORTER_OTLP_CERTIFICATE", "/general/ca.pem");
+    try map.put("OTEL_EXPORTER_OTLP_TRACES_COMPRESSION", "none");
+    try map.put("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "grpc");
+    try map.put("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT", "2000");
+    try map.put("OTEL_EXPORTER_OTLP_TRACES_INSECURE", "true");
+    try map.put("OTEL_EXPORTER_OTLP_TRACES_HEADERS", "traces=1");
+    try map.put("OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY", "/traces/key.pem");
+    try map.put("OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE", "/traces/cert.pem");
+    // An empty value is unset, so it falls back to the general one.
+    try map.put("OTEL_EXPORTER_OTLP_METRICS_COMPRESSION", "");
+    try map.put("OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE", "/metrics/ca.pem");
+
+    const config = try ConfigOptions.init(allocator, &map);
+    defer config.deinit();
+
+    const traces = config.forSignal(.traces);
+    try std.testing.expectEqual(Compression.none, traces.compression);
+    try std.testing.expectEqual(Protocol.grpc, traces.protocol);
+    try std.testing.expectEqual(2, traces.timeout_sec);
+    try std.testing.expectEqual(@as(?bool, true), traces.insecure);
+    try std.testing.expectEqualStrings("traces=1", traces.headers.?);
+    try std.testing.expectEqualStrings("/general/ca.pem", traces.tls_opts.?.certificate_file.?);
+    try std.testing.expectEqualStrings("/traces/key.pem", traces.tls_opts.?.client_private_key_file.?);
+    try std.testing.expectEqualStrings("/traces/cert.pem", traces.tls_opts.?.client_certificate_file.?);
+
+    const metrics = config.forSignal(.metrics);
+    try std.testing.expectEqual(Compression.gzip, metrics.compression);
+    try std.testing.expectEqual(Protocol.http_protobuf, metrics.protocol);
+    try std.testing.expectEqual(5, metrics.timeout_sec);
+    try std.testing.expectEqual(@as(?bool, null), metrics.insecure);
+    try std.testing.expectEqualStrings("general=1", metrics.headers.?);
+    try std.testing.expectEqualStrings("/metrics/ca.pem", metrics.tls_opts.?.certificate_file.?);
+    try std.testing.expectEqual(@as(?[]const u8, null), metrics.tls_opts.?.client_private_key_file);
+
+    // A signal-specific variable also wins over a general value assigned in code.
+    config.protocol = .http_json;
+    try std.testing.expectEqual(Protocol.grpc, config.forSignal(.traces).protocol);
+    try std.testing.expectEqual(Protocol.http_json, config.forSignal(.logs).protocol);
+
+    // Invalid signal-specific values fail like the general ones.
+    const invalid = [_]struct { name: []const u8, value: []const u8, err: anyerror }{
+        .{ .name = "OTEL_EXPORTER_OTLP_TRACES_COMPRESSION", .value = "deflate", .err = ConfigError.InvalidCompression },
+        .{ .name = "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL", .value = "http", .err = ConfigError.InvalidProtocol },
+        .{ .name = "OTEL_EXPORTER_OTLP_LOGS_HEADERS", .value = "novalue", .err = ConfigError.InvalidHeadersSyntax },
+    };
+    for (invalid) |c| {
+        var invalid_map = EnvMap.init(allocator);
+        defer invalid_map.deinit();
+        try invalid_map.put(c.name, c.value);
+        try std.testing.expectError(c.err, ConfigOptions.init(allocator, &invalid_map));
+    }
+}
+
+test "otlp config from env compression none" {
+    const allocator = std.testing.allocator;
+    var map = EnvMap.init(allocator);
+    defer map.deinit();
+    try map.put("OTEL_EXPORTER_OTLP_COMPRESSION", "none");
+
+    const config = try ConfigOptions.init(allocator, &map);
+    defer config.deinit();
+
+    try std.testing.expectEqual(Compression.none, config.compression);
+}
+
 test "otlp config validation" {
     const allocator = std.testing.allocator;
     var empty_map = EnvMap.init(allocator);
@@ -938,16 +1070,36 @@ const HTTPClient = struct {
 
     pub fn init(allocator: std.mem.Allocator, io: std.Io, config: *ConfigOptions) !*Self {
         try config.validate();
+        const tls = config.tls_opts orelse TLSOptions{};
+        if (tls.client_certificate_file != null or tls.client_private_key_file != null) {
+            log.err("the HTTP transport cannot authenticate with a client certificate: use gRPC for mTLS", .{});
+            return ConfigError.InvalidTLSOptions;
+        }
 
+        var client = try newClient(allocator, io, tls.certificate_file);
+        errdefer client.deinit();
         const s = try allocator.create(Self);
 
         s.* = Self{
             .allocator = allocator,
             .config = config,
-            .client = http.Client{ .allocator = allocator, .io = io },
+            .client = client,
         };
 
         return s;
+    }
+
+    // When `certificate_file` is set, it is the only trusted CA: a non-null `now`
+    // keeps the client from loading the system roots on its first HTTPS request.
+    fn newClient(allocator: std.mem.Allocator, io: std.Io, certificate_file: ?[]const u8) !http.Client {
+        var client: http.Client = .{ .allocator = allocator, .io = io };
+        const path = certificate_file orelse return client;
+        if (http.Client.disable_tls) return ConfigError.InvalidTLSOptions;
+        errdefer client.deinit();
+        const now = std.Io.Clock.real.now(io);
+        try client.ca_bundle.addCertsFromFilePath(allocator, io, now, .cwd(), path);
+        client.now = now;
+        return client;
     }
 
     pub fn deinit(self: *Self) void {
@@ -1054,10 +1206,14 @@ const HTTPClient = struct {
                 // The retry thread is detached and may outlive the caller's scope
                 const retry_allocator = std.heap.page_allocator;
                 const cloned_req = try cloneFetchOptions(retry_allocator, fetch_request);
+                const ca_file = (self.config.tls_opts orelse TLSOptions{}).certificate_file;
+                const certificate_file = if (ca_file) |f| try retry_allocator.dupe(u8, f) else null;
+                errdefer if (certificate_file) |f| retry_allocator.free(f);
                 const t = try std.Thread.spawn(.{}, retryRequest, .{
                     retry_allocator,
                     self.client.io,
                     self.config.retryConfig,
+                    certificate_file,
                     cloned_req,
                 });
                 t.detach();
@@ -1073,14 +1229,24 @@ const HTTPClient = struct {
         }
     }
 
-    fn retryRequest(allocator: std.mem.Allocator, io: std.Io, retry_config: ExpBackoffconfig, req_opts: http.Client.FetchOptions) void {
+    fn retryRequest(
+        allocator: std.mem.Allocator,
+        io: std.Io,
+        retry_config: ExpBackoffconfig,
+        certificate_file: ?[]const u8,
+        req_opts: http.Client.FetchOptions,
+    ) void {
         defer freeFetchOptions(allocator, req_opts);
+        defer if (certificate_file) |f| allocator.free(f);
 
         var retry_count: u32 = 0;
         while (retry_count < retry_config.max_retries) {
             defer retry_count += 1;
 
-            var client = http.Client{ .allocator = allocator, .io = io };
+            var client = newClient(allocator, io, certificate_file) catch |err| {
+                log.err("transport (retry): error loading the certificate file: {}", .{err});
+                return;
+            };
             const response = client.fetch(req_opts) catch |err| {
                 client.deinit();
                 log.err("transport (retry): error connecting to server: {}", .{err});
@@ -1277,6 +1443,49 @@ test "otlp HTTPClient extra headers" {
     try std.testing.expectEqualSlices(u8, "value2", headers[1].value);
 }
 
+test "otlp HTTPClient TLS files" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var empty_map = EnvMap.init(allocator);
+    defer empty_map.deinit();
+    var config = try ConfigOptions.init(allocator, &empty_map);
+    defer config.deinit();
+
+    // std.crypto.tls.Client cannot present a client certificate.
+    config.tls_opts = .{ .client_certificate_file = "cert.pem", .client_private_key_file = "key.pem" };
+    try std.testing.expectError(ConfigError.InvalidTLSOptions, HTTPClient.init(allocator, io, config));
+
+    config.tls_opts = .{ .certificate_file = "missing-ca.pem" };
+    try std.testing.expectError(error.FileNotFound, HTTPClient.init(allocator, io, config));
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // Self-signed, expires in 2126.
+    try tmp.dir.writeFile(io, .{ .sub_path = "ca.pem", .data =
+        \\-----BEGIN CERTIFICATE-----
+        \\MIIBhTCCASugAwIBAgIUKL7yiPM1y/D+povkCWkPHqY0fPswCgYIKoZIzj0EAwIw
+        \\FzEVMBMGA1UEAwwMb3RscC10ZXN0LWNhMCAXDTI2MTIwODE2MTExOVoYDzIxMjYx
+        \\MTE0MTYxMTE5WjAXMRUwEwYDVQQDDAxvdGxwLXRlc3QtY2EwWTATBgcqhkjOPQIB
+        \\BggqhkjOPQMBBwNCAATaG0VXzPxj8eA0n4x7tTqJR36H9X1d5AtsRr+9vy4ILR4D
+        \\IE0e8rQeHaupoVU/DMip2R6KimLWqOu2Ho7smDx+o1MwUTAdBgNVHQ4EFgQUfVpq
+        \\ZincYAeKpH4V4qoF13MYCOQwHwYDVR0jBBgwFoAUfVpqZincYAeKpH4V4qoF13MY
+        \\COQwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNIADBFAiBmhImsEfR2ecnR
+        \\x5h3qGkyDgw/2xYXWx+z0mSK0zn2aQIhAIAvmxqANCHbmkbthPiVfMeoW2kJDsJ7
+        \\fwxOiN4yLdK0
+        \\-----END CERTIFICATE-----
+        \\
+    });
+    const path = try std.fmt.allocPrint(allocator, ".zig-cache/tmp/{s}/ca.pem", .{tmp.sub_path});
+    defer allocator.free(path);
+    config.tls_opts = .{ .certificate_file = path };
+
+    const client = try HTTPClient.init(allocator, io, config);
+    defer client.deinit();
+    // The file is the only trusted CA: the system roots are never loaded.
+    try std.testing.expectEqual(1, client.client.ca_bundle.map.count());
+    try std.testing.expect(client.client.now != null);
+}
+
 test "otlp exp backoff delay calculation" {
     const config = ExpBackoffconfig{
         .max_retries = 10,
@@ -1316,13 +1525,16 @@ test "otlp HTTPClient send fails for missing server" {
     try std.testing.expectError(error.ConnectionRefused, result);
 }
 
-/// Export the data to the OTLP endpoint using the options configured with ConfigOptions.
+/// Export the data to the OTLP endpoint using the options configured with ConfigOptions,
+/// with those overridden for the signal of the data in their place.
 pub fn Export(
     allocator: std.mem.Allocator,
     io: std.Io,
-    config: *ConfigOptions,
+    options: *ConfigOptions,
     otlp_payload: Signal.Data,
 ) !void {
+    var signal_options = options.forSignal(otlp_payload.signal());
+    const config = &signal_options;
     const payload = otlp_payload.toOwnedSlice(allocator, config.protocol) catch |err| {
         log.err("failed to encode payload via {t}: {}", .{ config.protocol, err });
         return err;

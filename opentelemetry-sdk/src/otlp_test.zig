@@ -275,6 +275,32 @@ test "otlp HTTPClient compressed protobuf metrics payload" {
     try otlp.Export(allocator, io, config, otlp.Signal.Data{ .metrics = req });
 }
 
+test "otlp Export sends with the options of the signal" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+
+    var server = try HTTPTestServer.init(allocator, io, assertCompressionHeaderGzip);
+    defer server.deinit();
+
+    const thread = try std.Thread.spawn(.{}, HTTPTestServer.processSingleRequest, .{server});
+    defer thread.join();
+
+    var env_map = std.process.Environ.Map.init(allocator);
+    defer env_map.deinit();
+    try env_map.put("OTEL_EXPORTER_OTLP_COMPRESSION", "none");
+    try env_map.put("OTEL_EXPORTER_OTLP_METRICS_COMPRESSION", "gzip");
+    const config = try ConfigOptions.init(allocator, &env_map);
+    defer config.deinit();
+    const endpoint = try allocator.print("127.0.0.1:{d}", .{server.port()});
+    defer allocator.free(endpoint);
+    config.endpoint = endpoint;
+
+    var req = try oneDataPointMetricsExportRequest(allocator, null);
+    defer req.deinit(allocator);
+
+    try otlp.Export(allocator, io, config, otlp.Signal.Data{ .metrics = req });
+}
+
 test "otlp HTTPClient send extra headers" {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
