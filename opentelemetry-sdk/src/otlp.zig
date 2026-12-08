@@ -414,7 +414,7 @@ pub const ConfigOptions = struct {
         if (entryFromEnvMap(environ, placeholder ++ "TIMEOUT")) |timeout_str| {
             const timeout_ms: ?u64 = std.fmt.parseInt(u64, timeout_str, 10) catch null;
             if (timeout_ms) |ms| {
-                const timeout_sec = ms * std.time.ms_per_s;
+                const timeout_sec = @max(1, @divFloor(ms, std.time.ms_per_s));
                 if (timeout_sec <= max_timeout_sec) {
                     dst.timeout_sec = if (ms == 0) 0 else timeout_sec;
                 } else {
