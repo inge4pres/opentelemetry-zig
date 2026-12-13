@@ -128,46 +128,23 @@ pub const PrometheusFormatter = struct {
         for (datapoints) |dp| {
             const hist = dp.value;
 
-            // Write bucket counts
+            // Write cumulative bucket counts as required by the Prometheus exposition format.
+            var cumulative_count: u64 = 0;
             for (hist.bucket_counts, 0..) |count, i| {
-                try writer.print("{s}_bucket", .{base_name});
+                cumulative_count += count;
 
-                // Build labels including 'le' for bucket boundary
-                var labels: std.ArrayList(LabelPair) = .empty;
-                defer labels.deinit(self.allocator);
-
-                // Track allocated values that need to be freed
-                var allocated_values: std.ArrayList([]const u8) = .empty;
-                defer {
-                    for (allocated_values.items) |value| {
-                        self.allocator.free(value);
-                    }
-                    allocated_values.deinit(self.allocator);
-                }
-
-                // Add existing attributes
-                if (dp.attributes) |attrs| {
-                    for (attrs) |attr| {
-                        const value = try self.attributeValueToString(attr.value);
-                        try allocated_values.append(self.allocator, value);
-                        try labels.append(self.allocator, .{
-                            .name = attr.key,
-                            .value = value,
-                        });
-                    }
-                }
-
-                // Add 'le' label for bucket upper bound
                 const le_value = if (i < hist.explicit_bounds.len)
                     try self.allocator.print("{d}", .{hist.explicit_bounds[i]})
                 else
                     try self.allocator.dupe(u8, "+Inf");
-                try allocated_values.append(self.allocator, le_value);
+                defer self.allocator.free(le_value);
 
-                try labels.append(self.allocator, .{ .name = "le", .value = le_value });
-
-                try self.writeLabelsFromList(writer, labels.items);
-                try writer.print(" {d}\n", .{count});
+                try writer.print("{s}_bucket", .{base_name});
+                try self.writeLabelsWithExtra(writer, measurement, dp.attributes, .{
+                    .name = "le",
+                    .value = le_value,
+                });
+                try writer.print(" {d}\n", .{cumulative_count});
             }
 
             // Write sum if available
@@ -184,28 +161,38 @@ pub const PrometheusFormatter = struct {
         }
     }
 
-    fn writeLabels(self: Self, writer: *std.Io.Writer, measurement: Measurements, attributes: ?[]Attribute) !void {
-        var labels = std.array_list.Managed(LabelPair).init(self.allocator);
-        defer labels.deinit();
+    fn writeLabels(self: Self, writer: *std.Io.Writer, measurement: Measurements, attributes: ?[]const Attribute) !void {
+        try self.writeLabelsWithExtra(writer, measurement, attributes, null);
+    }
+
+    fn writeLabelsWithExtra(
+        self: Self,
+        writer: *std.Io.Writer,
+        measurement: Measurements,
+        attributes: ?[]const Attribute,
+        extra: ?LabelPair,
+    ) !void {
+        var labels: std.ArrayList(LabelPair) = .empty;
+        defer labels.deinit(self.allocator);
 
         // Track which values need to be freed (those from attributeValueToString)
-        var allocated_values = std.array_list.Managed([]const u8).init(self.allocator);
+        var allocated_values: std.ArrayList([]const u8) = .empty;
         defer {
             for (allocated_values.items) |value| {
                 self.allocator.free(value);
             }
-            allocated_values.deinit();
+            allocated_values.deinit(self.allocator);
         }
 
         // Add scope labels if configured
         if (self.config.include_scope_labels) {
-            try labels.append(.{
+            try labels.append(self.allocator, .{
                 .name = "otel_scope_name",
                 .value = measurement.scope.name,
             });
 
             if (measurement.scope.version) |version| {
-                try labels.append(.{
+                try labels.append(self.allocator, .{
                     .name = "otel_scope_version",
                     .value = version,
                 });
@@ -214,14 +201,20 @@ pub const PrometheusFormatter = struct {
 
         // Add metric attributes
         if (attributes) |attrs| {
+            try allocated_values.ensureUnusedCapacity(self.allocator, attrs.len);
+            try labels.ensureUnusedCapacity(self.allocator, attrs.len);
             for (attrs) |attr| {
                 const value = try self.attributeValueToString(attr.value);
-                try allocated_values.append(value);
-                try labels.append(.{
+                allocated_values.appendAssumeCapacity(value);
+                labels.appendAssumeCapacity(.{
                     .name = attr.key,
                     .value = value,
                 });
             }
+        }
+
+        if (extra) |label| {
+            try labels.append(self.allocator, label);
         }
 
         try self.writeLabelsFromList(writer, labels.items);
@@ -835,10 +828,11 @@ test "PrometheusFormatter: histogram formatting" {
 
     var bucket_counts = try allocator.alloc(u64, 4);
     defer allocator.free(bucket_counts);
+    // Per-bucket counts (10 <= 0.1, 15 in (0.1, 0.5], 15 in (0.5, 1.0], 10 > 1.0).
     bucket_counts[0] = 10;
-    bucket_counts[1] = 25;
-    bucket_counts[2] = 40;
-    bucket_counts[3] = 50;
+    bucket_counts[1] = 15;
+    bucket_counts[2] = 15;
+    bucket_counts[3] = 10;
 
     var datapoints = try allocator.alloc(DataPoint(HistogramDataPoint), 1);
     defer allocator.free(datapoints);
@@ -868,13 +862,104 @@ test "PrometheusFormatter: histogram formatting" {
 
     const formatted_output = writer_alloc.writer.buffer[0..writer_alloc.writer.end];
 
-    // Verify histogram output contains buckets, sum, and count
+    // Verify histogram output contains cumulative buckets, sum, and count
     try std.testing.expect(std.mem.find(u8, formatted_output, "request_duration_bucket{le=\"0.1\"} 10") != null);
     try std.testing.expect(std.mem.find(u8, formatted_output, "request_duration_bucket{le=\"0.5\"} 25") != null);
     try std.testing.expect(std.mem.find(u8, formatted_output, "request_duration_bucket{le=\"1\"} 40") != null);
     try std.testing.expect(std.mem.find(u8, formatted_output, "request_duration_bucket{le=\"+Inf\"} 50") != null);
     try std.testing.expect(std.mem.find(u8, formatted_output, "request_duration_sum 15.5") != null);
     try std.testing.expect(std.mem.find(u8, formatted_output, "request_duration_count 50") != null);
+}
+
+test "PrometheusFormatter: histogram includes scope labels on buckets and accumulates SDK counts" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+
+    const mp = try MeterProvider.init(allocator, io, null);
+    defer mp.deinit();
+
+    try mp.addView(.{
+        .instrument_selector = .{ .name = "request_duration" },
+        .aggregation = .{ .ExplicitBucketHistogram = .{ .buckets = &.{ 0.5, 1.0 } } },
+        .temporality = .Cumulative,
+    });
+
+    const me = try MetricExporter.InMemory(allocator, io, null, null);
+    defer me.in_memory.deinit();
+
+    const reader = try MetricReader.init(allocator, io, me.exporter);
+    defer reader.deinit();
+    try mp.addReader(reader);
+
+    const meter = try mp.getMeter(.{
+        .name = "my.service",
+        .version = "1.2.3",
+    });
+    const hist = try meter.createHistogram(f64, .{
+        .name = "request_duration",
+        .unit = "s",
+    });
+
+    const endpoint: []const u8 = "/api/users";
+    try hist.record(0.2, .{ "endpoint", endpoint });
+    try hist.record(0.4, .{ "endpoint", endpoint });
+    try hist.record(2.0, .{ "endpoint", endpoint });
+
+    try reader.collect();
+
+    const collected = try me.in_memory.fetch(allocator);
+    defer {
+        for (collected) |*m| m.deinit(allocator);
+        allocator.free(collected);
+    }
+
+    const formatter = PrometheusFormatter.init(allocator, .{});
+    var writer_alloc = std.Io.Writer.Allocating.init(allocator);
+    defer writer_alloc.deinit();
+
+    try formatter.format(&writer_alloc.writer, collected);
+    try writer_alloc.writer.flush();
+
+    const expected =
+        \\# TYPE request_duration_seconds histogram
+        \\request_duration_seconds_bucket{otel_scope_name="my.service",otel_scope_version="1.2.3",endpoint="/api/users",le="0.5"} 2
+        \\request_duration_seconds_bucket{otel_scope_name="my.service",otel_scope_version="1.2.3",endpoint="/api/users",le="1"} 2
+        \\request_duration_seconds_bucket{otel_scope_name="my.service",otel_scope_version="1.2.3",endpoint="/api/users",le="+Inf"} 3
+        \\request_duration_seconds_sum{otel_scope_name="my.service",otel_scope_version="1.2.3",endpoint="/api/users"} 2.6
+        \\request_duration_seconds_count{otel_scope_name="my.service",otel_scope_version="1.2.3",endpoint="/api/users"} 3
+        \\
+    ;
+    try std.testing.expectEqualStrings(expected, writer_alloc.written());
+}
+
+fn formatHistogramForAllocTest(allocator: std.mem.Allocator) !void {
+    var bounds = [_]f64{ 0.5, 1.0 };
+    var counts = [_]u64{ 2, 0, 1 };
+    var attrs = [_]Attribute{.{ .key = "endpoint", .value = .{ .string = "/api" } }};
+    var datapoints = [_]DataPoint(HistogramDataPoint){.{
+        .attributes = &attrs,
+        .value = .{
+            .explicit_bounds = &bounds,
+            .bucket_counts = &counts,
+            .sum = 2.6,
+            .count = 3,
+        },
+    }};
+    var measurements = [_]Measurements{.{
+        .scope = .{ .name = "my.service", .version = "1.2.3" },
+        .instrumentKind = .Histogram,
+        .instrumentOptions = .{ .name = "request_duration" },
+        .data = .{ .histogram = &datapoints },
+    }};
+
+    const formatter = PrometheusFormatter.init(allocator, .{});
+    var buf: [4096]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buf);
+    try formatter.format(&writer, &measurements);
+}
+
+test "PrometheusFormatter: histogram formatting does not leak on allocation failure" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, formatHistogramForAllocTest, .{});
 }
 
 test "PrometheusFormatter: type follows the aggregated data" {

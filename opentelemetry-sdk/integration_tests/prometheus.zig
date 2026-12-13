@@ -222,6 +222,22 @@ fn validateMetricContent(body: []const u8) !void {
         std.log.err("Missing le label in histogram", .{});
         return error.MissingLeLabel;
     }
+
+    const expected_users_bucket = "response_time_seconds_bucket{otel_scope_name=\"integration.test.prometheus\",otel_scope_version=\"1.0.0\",endpoint=\"/api/users\",le=\"5\"} 2";
+    if (std.mem.find(u8, body, expected_users_bucket)) |_| {
+        std.log.info("  ✓ Found cumulative bucket with scope labels for /api/users", .{});
+    } else {
+        std.log.err("Missing expected cumulative bucket line: {s}", .{expected_users_bucket});
+        return error.InvalidHistogramBucket;
+    }
+
+    const expected_users_inf = "response_time_seconds_bucket{otel_scope_name=\"integration.test.prometheus\",otel_scope_version=\"1.0.0\",endpoint=\"/api/users\",le=\"+Inf\"} 2";
+    if (std.mem.find(u8, body, expected_users_inf)) |_| {
+        std.log.info("  ✓ Found cumulative +Inf bucket matching _count for /api/users", .{});
+    } else {
+        std.log.err("Missing expected +Inf bucket line: {s}", .{expected_users_inf});
+        return error.InvalidHistogramBucket;
+    }
 }
 
 fn test404Response(allocator: std.mem.Allocator, io: std.Io, port: u16) !void {
