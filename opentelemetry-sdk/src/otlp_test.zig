@@ -126,6 +126,15 @@ test "otlp HTTPClient send retries on retryable error" {
     defer allocator.free(endpoint);
     config.endpoint = endpoint;
 
+    // The detached retry thread must own its copy of the CA path. An empty bundle is enough over plain text
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "ca.pem", .data = "" });
+    // Resolved from the handle so the test does not depend on tmpDir's on-disk layout.
+    const ca_path = try tmp.dir.realPathFileAlloc(io, "ca.pem", allocator);
+    defer allocator.free(ca_path);
+    config.tls_opts = .{ .certificate_file = ca_path };
+
     var dummy = try emptyMetricsExportRequest(allocator);
     defer dummy.deinit(std.testing.allocator);
 
@@ -269,6 +278,32 @@ test "otlp HTTPClient compressed protobuf metrics payload" {
     config.endpoint = endpoint;
 
     config.compression = otlp.Compression.gzip;
+    var req = try oneDataPointMetricsExportRequest(allocator, null);
+    defer req.deinit(allocator);
+
+    try otlp.Export(allocator, io, config, otlp.Signal.Data{ .metrics = req });
+}
+
+test "otlp Export sends with the options of the signal" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+
+    var server = try HTTPTestServer.init(allocator, io, assertCompressionHeaderGzip);
+    defer server.deinit();
+
+    const thread = try std.Thread.spawn(.{}, HTTPTestServer.processSingleRequest, .{server});
+    defer thread.join();
+
+    var env_map = std.process.Environ.Map.init(allocator);
+    defer env_map.deinit();
+    try env_map.put("OTEL_EXPORTER_OTLP_COMPRESSION", "none");
+    try env_map.put("OTEL_EXPORTER_OTLP_METRICS_COMPRESSION", "gzip");
+    const config = try ConfigOptions.init(allocator, &env_map);
+    defer config.deinit();
+    const endpoint = try allocator.print("127.0.0.1:{d}", .{server.port()});
+    defer allocator.free(endpoint);
+    config.endpoint = endpoint;
+
     var req = try oneDataPointMetricsExportRequest(allocator, null);
     defer req.deinit(allocator);
 
